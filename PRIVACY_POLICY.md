@@ -1,6 +1,6 @@
 # BusNeighbor — Privacy Policy
 
-**Effective date:** `November 2, 2026`
+**Effective date:** `December 8, 2026`
 
 BusNeighbor is a free app that shows Philadelphia public transit vehicle positions, service alerts, and a map. It is built for the general public to enjoy, but with thoughtful touches for blind and low-vision riders. This policy explains what BusNeighbor does with information on your phone, and what it sends over the network and to whom.
 
@@ -43,7 +43,7 @@ When the map is centered on you, the announcement can also say where the stop is
 
 ### Your settings
 
-Your route selections, map style, marker style, facing-direction setting, and accessibility preferences are saved on your device, using your operating system's standard app-preferences storage. **They are never sent to me.**
+Your route selections, saved favorites (each one's name, routes, and route colors), map style, marker style, facing-direction setting, and accessibility preferences are saved on your device, using your operating system's standard app-preferences storage. **They are never sent to me.**
 
 Your phone may include them in its own system backup — to your iCloud or Google account, under your control and governed by Apple's or Google's terms. That is what lets your settings come back if you restore or replace your device. You can turn this off in your device's backup settings. I have no access to those backups.
 
@@ -186,3 +186,4 @@ Questions about this policy, or about privacy in BusNeighbor:
 | October 25, 2026    | The vehicle-position mirror now uses a custom domain, secant.cc. Explained that Cloudflare keeps a short-lived sample of requests to custom domains, including IP addresses, for security, and deletes it after about 31 days. |
 | October 29, 2026    | Added the compass, used on your device only to show which way you're facing. |
 | November 2, 2026    | Explained the crash reports Apple and Google may share with me. |
+| December 8, 2026    | Listed saved favorites among the settings kept on your device. |
