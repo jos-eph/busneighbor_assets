@@ -621,15 +621,6 @@ main.wrap {
   color: var(--text-muted);
 }
 
-.tracked-age {
-  white-space: nowrap;
-}
-
-.tracked-card.is-stale .tracked-age {
-  color: var(--stale-text);
-  font-weight: 600;
-}
-
 /* About */
 
 .about {

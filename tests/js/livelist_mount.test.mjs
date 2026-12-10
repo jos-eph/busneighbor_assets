@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mountLiveList, STATES } from '../../livelist.js';
 import { parseLiveSettings, DEFAULT_SETTINGS } from '../../livesettings.js';
-import { feed, header } from './helpers/pb_encode.mjs';
+import { feed, header, vehicleEntity } from './helpers/pb_encode.mjs';
 
 const T = 1_796_875_378; // 2026-12-09 11:02:58 PM in Philadelphia
 const SECOND_MS = 1_000;
@@ -13,6 +13,7 @@ const ALERTS_URL = 'test:alerts';
 const PART_SELECTORS = [
   '.live-ticker', '.live-ticker-text', '.live-ticker-bar span', '.live-refresh', '.live-resume',
   '.live-announce', '.live-error', '.live-error-text', '.live-retry', '.live-alerts', '.live-body',
+  '.live-tracked',
 ];
 
 class FakeElement {
@@ -46,13 +47,23 @@ class FakeElement {
   removeEventListener(type) { this.listeners.delete(type); }
   click() { this.listeners.get('click')?.({ target: this }); }
   querySelectorAll() { return []; }
+  // Class selectors only ('.live-where'), depth first, as the rendered rows need.
+  querySelector(selector) {
+    for (const child of this.children) {
+      if (typeof child === 'string') continue;
+      if (child.className.split(' ').includes(selector.slice(1))) return child;
+      const found = child.querySelector(selector);
+      if (found) return found;
+    }
+    return null;
+  }
   closest() { return null; }
   contains() { return false; }
   focus() {}
 }
 
 /** A window in front, a section with every part, and a clock that runs timers in order. */
-function harness(settings) {
+function harness(settings, { track = [], vehicles = [] } = {}) {
   const timers = new Map();
   let nextId = 1;
   let now = T * SECOND_MS;
@@ -84,7 +95,7 @@ function harness(settings) {
   const fetched = [];
   const fetchBytes = async (url) => {
     fetched.push(url);
-    return feed(header(Math.floor(now / SECOND_MS)));
+    return feed(header(Math.floor(now / SECOND_MS)), ...vehicles.map(vehicleEntity));
   };
   // Lets a fetch's promise chain settle between timers.
   const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -92,7 +103,7 @@ function harness(settings) {
   globalThis.document = doc;
   const list = mountLiveList(root, {
     routes: ['23'], directions: { 23: { 0: 'Southbound', 1: 'Northbound' } },
-    feeds: { vehicles: VEHICLES_URL, alerts: ALERTS_URL }, fetchBytes, clock, settings,
+    feeds: { vehicles: VEHICLES_URL, alerts: ALERTS_URL }, fetchBytes, clock, settings, track,
   });
 
   return {
@@ -191,4 +202,20 @@ for (const [name, settings] of [['Refresh button on', withRefreshButton], ['Refr
 
 test('mount: the built-in defaults keep the Refresh button', () => {
   assert.equal(DEFAULT_SETTINGS.refreshButton, true);
+});
+
+// Everything a fake element would read as text, its own and its children's.
+const textOf = (node) => (typeof node === 'string' ? node : node.text + node.children.map(textOf).join(''));
+
+test('mount: the shared vehicle\'s card has no age, which would stand still between refreshes', async () => {
+  const shared = { id: '3582', label: '3582', routeId: '23', directionId: 0, lat: 40, lon: -75.1, timestamp: T };
+  const page = harness(withoutRefreshButton, { track: [{ route: '23', vehicle: '3582' }], vehicles: [shared] });
+  await page.settle();
+  const cards = page.part('.live-tracked').children;
+  assert.equal(cards.length, 1);
+  const text = textOf(cards[0]);
+  assert.match(text, /Bus 3582/);
+  assert.match(text, /Route 23 · Southbound/);
+  assert.doesNotMatch(text, /\bago\b|\bold\b| s\b/);
+  page.destroy();
 });
