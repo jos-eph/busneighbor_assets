@@ -10,6 +10,7 @@ import {
   MAX_TRACKED,
   buildLink,
   goPageContent,
+  initialSelection,
   parseRoutes,
   parseTrack,
 } from '../../routelink.js';
@@ -255,4 +256,12 @@ test('href never carries extra query parameters like next=', () => {
 test('go.html hides #go-open in static HTML until script checks the link', () => {
   const html = readFileSync(new URL('../../go.html', import.meta.url), 'utf8');
   assert.match(html, /<a\s[^>]*id="go-open"[^>]*\bhidden\b[^>]*>/);
+});
+
+test('initialSelection: preselect, then ?routes=, offered only, each once', () => {
+  const offered = ['23', '47', 'L1_OWL'];
+  assert.deepEqual(initialSelection([], '?routes=23', offered), ['23']);
+  assert.deepEqual(initialSelection(['47'], '?routes=23,47,999', offered), ['47', '23']);
+  assert.deepEqual(initialSelection([], '', offered), []);
+  assert.deepEqual(initialSelection([], '?routes=<b>', offered), []);
 });

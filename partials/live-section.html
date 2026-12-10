@@ -1,0 +1,26 @@
+<section id="live" class="live" aria-labelledby="live-heading" tabindex="-1">
+  <div class="live-head">
+    <div>
+      <h2 id="live-heading">$live_heading</h2>
+      <p class="live-ticker" data-tone="normal"><span class="live-ticker-text">Loading…</span><span class="live-ticker-bar" aria-hidden="true"><span></span></span></p>
+    </div>
+    <button type="button" class="button live-refresh">Refresh</button>
+    <button type="button" class="button live-resume" hidden>Resume</button>
+  </div>
+  <p class="live-announce visually-hidden" role="status"></p>
+  <div class="live-error" hidden><p class="live-error-text"></p><button type="button" class="text-button live-retry">Try again</button></div>
+  $tracked<div class="live-alerts" hidden></div>
+  <div class="live-map-area" id="live-map-area" hidden>
+    <div class="live-map" role="img" aria-label="$map_label"></div>
+    <div class="live-map-paused" aria-hidden="true"><span class="live-map-paused-label">Paused</span></div>
+    <p class="live-map-credit" aria-hidden="true">© OpenStreetMap contributors</p>
+  </div>
+  <div class="live-map-tools">
+    <button type="button" class="button live-locate" hidden>Show me</button>
+    <button type="button" class="text-button live-map-toggle" aria-controls="live-map-area" aria-expanded="false" hidden>Hide map</button>
+  </div>
+  <p class="live-locate-status" hidden></p>
+  <p id="live-select-hint" class="visually-hidden">Highlights it on the map.</p>
+  <div class="live-body"></div>
+  <noscript><p class="live-message">Live $live_plural need JavaScript.</p></noscript>
+</section>

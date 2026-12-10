@@ -1,11 +1,17 @@
 """Write one web page per offered route, for the Pages build.
 
-Reads septameta.json (which routes), septashapes.json (each route's line and
-stops), route_names.json (each route's name; route_name_overrides.json spells
-out the abbreviations), route_stops.json (stop names and positions), and
-route_places.json (areas and landmarks), and writes <output-dir>/<route>.html from route_page.html. Offered means the app's rule:
+Reads septameta.json (which routes, and each direction's heading word),
+septashapes.json (each route's line and stops), route_names.json (each route's
+name; route_name_overrides.json spells out the abbreviations), route_stops.json
+(stop names and positions), route_places.json (areas and landmarks), and
+live-config.json (how often pages refresh, for the page text), and writes
+<output-dir>/<route>.html from route_page.html. Offered means the app's rule:
 buses.route_list, minus realtime.overrides.no_vehicle_positions, in catalog
 order. Shuttle ids get no page.
+
+Each page embeds the route data its live section needs. With --live-data-dir,
+the same data is also written to <live-data-dir>/<route>.json, which the
+shared-link page (/go) reads.
 
 Optionally also writes the index of route pages (--index, from
 routes_page.html) and the sitemap (--sitemap: the fixed entries in
@@ -15,12 +21,11 @@ sitemap.xml, the index, and every route page).
 import argparse
 import html
 import json
-import math
 import re
 import string
 import sys
 from xml.sax.saxutils import escape as xml_escape
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import build_site
@@ -33,6 +38,7 @@ STATIC_SITEMAP = Path(__file__).with_name("sitemap.xml")
 INDEX_URL = f"{SITE}/routes.html"
 PLACES = Path(__file__).with_name("route_places.json")
 NAME_OVERRIDES = Path(__file__).with_name("route_name_overrides.json")
+LIVE_CONFIG = Path(__file__).with_name("live-config.json")
 NEIGHBORHOODS_LICENSE = "https://creativecommons.org/licenses/by/4.0/"
 NEIGHBORHOODS_SOURCE = ("https://github.com/opendataphilly/open-geo-data/tree/master/"
                         "philadelphia-neighborhoods")
@@ -45,7 +51,16 @@ STORE_URLS = (
 
 # Search results show about this many characters of a description.
 MAX_DESCRIPTION = 155
-DESCRIPTION_EXTRAS = (" Every stop and connection.", " Free, independent app.")
+
+# The About paragraph stays short: whole sentences, at most this many words.
+ABOUT_MAX_WORDS = 60
+ABOUT_MAX_LANDMARKS = 3
+
+# What the page text says about refreshing: never faster than this (the data
+# provider publishes about every 30 seconds), and never faster than
+# live-config.json actually refreshes, so slowing the pages there keeps the
+# text true after the next build.
+MIN_ADVERTISED_REFRESH_SECS = 30
 
 # Replacement buses for rail lines. They stay in the app's picker but get no
 # page and never appear as a connection.
@@ -56,12 +71,6 @@ SHUTTLES = frozenset({"MANN", "T_BUS", "D1_BUS", "D2_BUS", "M1_BUS", "FOX_BUS", 
 ROUTE_ID = re.compile(r"^[A-Za-z0-9_-]{1,16}$")
 
 TROLLEYS = frozenset({"T1", "T2", "T3", "T4", "T5", "G1", "D1", "D2"})
-
-POLYLINE_PRECISION = 5  # build_septa_shapes.POLYLINE_PRECISION
-
-# The drawing's longer side, in SVG user units, and the margin inside it.
-SHAPE_EXTENT = 320
-SHAPE_MARGIN = 16
 
 
 def offered_routes(meta: dict) -> list[str]:
@@ -76,87 +85,19 @@ def offered_routes(meta: dict) -> list[str]:
     return routes
 
 
-def decode_polyline(encoded: str, precision: int = POLYLINE_PRECISION) -> list[tuple[float, float]]:
-    """Google's encoded polyline format, to (lat, lon) pairs."""
-    factor = 10 ** precision
-    points, index, lat, lon = [], 0, 0, 0
-    while index < len(encoded):
-        deltas = []
-        for _ in range(2):
-            shift = result = 0
-            while True:
-                byte = ord(encoded[index]) - 63
-                index += 1
-                result |= (byte & 0x1F) << shift
-                shift += 5
-                if byte < 0x20:
-                    break
-            deltas.append(~(result >> 1) if result & 1 else result >> 1)
-        lat += deltas[0]
-        lon += deltas[1]
-        points.append((lat / factor, lon / factor))
-    return points
+def advertised_refresh_secs(config: Path = LIVE_CONFIG) -> int:
+    """The refresh the page text claims: live-config.json's, but never under the minimum."""
+    try:
+        configured = json.loads(config.read_text(encoding="utf-8")).get("refreshSeconds", 0)
+    except (OSError, ValueError, AttributeError):
+        configured = 0
+    if isinstance(configured, bool) or not isinstance(configured, (int, float)):
+        configured = 0
+    return max(MIN_ADVERTISED_REFRESH_SECS, round(configured))
 
 
 def vehicle_noun(route_id: str) -> str:
     return "trolley" if route_id in TROLLEYS else "bus"
-
-
-def shape_svg(route_id: str, directions: list[dict]) -> tuple[str, str]:
-    """An SVG of the route's line, north up, and a sentence describing it."""
-    lines = [decode_polyline(d["primary"]) for d in directions if d.get("primary")]
-    lines = [line for line in lines if len(line) >= 2]
-    if not lines:
-        return "", ""
-    lats = [lat for line in lines for lat, _ in line]
-    lons = [lon for line in lines for _, lon in line]
-    # Equirectangular around the middle latitude: true enough at city scale.
-    lon_scale = math.cos(math.radians((min(lats) + max(lats)) / 2))
-    width_deg = (max(lons) - min(lons)) * lon_scale
-    height_deg = max(lats) - min(lats)
-    span = max(width_deg, height_deg) or 1e-9
-    usable = SHAPE_EXTENT - 2 * SHAPE_MARGIN
-    width = round(width_deg / span * usable + 2 * SHAPE_MARGIN)
-    height = round(height_deg / span * usable + 2 * SHAPE_MARGIN)
-
-    def xy(lat, lon):
-        x = SHAPE_MARGIN + (lon - min(lons)) * lon_scale / span * usable
-        y = SHAPE_MARGIN + (max(lats) - lat) / span * usable
-        return f"{x:.1f},{y:.1f}"
-
-    paths = []
-    for line in lines:
-        coords = []
-        for lat, lon in line:
-            point = xy(lat, lon)
-            if not coords or coords[-1] != point:
-                coords.append(point)
-        paths.append(f'<polyline points="{" ".join(coords)}"/>')
-    ends = {xy(*lines[0][0]), xy(*lines[0][-1])}
-    dots = "".join(
-        f'<circle cx="{p.split(",")[0]}" cy="{p.split(",")[1]}" r="5"/>' for p in sorted(ends)
-    )
-
-    if height_deg > 1.5 * width_deg:
-        heading = "mostly north and south"
-    elif width_deg > 1.5 * height_deg:
-        heading = "mostly east and west"
-    else:
-        heading = "across the map diagonally or in a loop"
-    label = f"The line Route {route_id} follows, north at the top. It runs {heading}."
-    svg = (
-        f'<svg class="shape" viewBox="0 0 {width} {height}" width="{width}" height="{height}" '
-        f'role="img" aria-label="{html.escape(label)}">'
-        f'<g class="shape-line">{"".join(paths)}</g>'
-        f'<g class="shape-ends">{dots}</g></svg>'
-    )
-    return svg, "North is at the top. Dots mark the ends of the line."
-
-
-def keep_together(text: str) -> str:
-    """Escaped text in which a hyphenated word like 5th-Godfrey never breaks at the hyphen."""
-    words = html.escape(text).split(" ")
-    return " ".join(f'<span class="nowrap">{w}</span>' if "-" in w else w for w in words)
 
 
 def join_list(items: list[str]) -> str:
@@ -168,6 +109,12 @@ def join_list(items: list[str]) -> str:
 
 def plural(vehicle: str) -> str:
     return "buses" if vehicle == "bus" else f"{vehicle}s"
+
+
+def route_label(route_id: str) -> str:
+    """How a route id reads in text: 'L1_OWL' → 'L1 Owl'."""
+    head, _, tail = route_id.partition("_")
+    return f"{head} {tail.capitalize()}" if tail else head
 
 
 def area_label(areas: list[dict]) -> str:
@@ -188,6 +135,8 @@ class Sources:
     places: dict                   # route_places.json "routes"
     offered: list[str]             # offered routes, in catalog order
     built: frozenset[str] = frozenset()  # routes that get a page in this build
+    directions: dict = field(default_factory=dict)  # septameta.json "directions"
+    refresh_secs: int = MIN_ADVERTISED_REFRESH_SECS  # what the page text claims
 
 
 @dataclass(frozen=True)
@@ -214,29 +163,98 @@ def derive_facts(route_id: str, src: Sources) -> Facts:
     )
 
 
-def _section(section_id: str, heading: str, lines: list[str]) -> str:
-    body = "\n          ".join(lines)
-    return (f'<section aria-labelledby="{section_id}">\n'
-            f'          <h2 id="{section_id}">{heading}</h2>\n'
-            f'          {body}\n'
-            f'        </section>')
-
-
-def summary_sentence(route_id: str, vehicle: str, facts: Facts) -> str:
+def runs_sentences(route_id: str, vehicle: str, facts: Facts) -> list[str]:
+    """Where the route runs, longest first: with its main streets, then without."""
     if not facts.ends:
-        return ""
-    first, last = (html.escape(end) for end in facts.ends)
-    subject = f"The Route {route_id} trolley line" if vehicle == "trolley" else f"Route {route_id}"
-    if first == last:
-        sentence = f"{subject} loops from <strong>{first}</strong>"
-    else:
-        sentence = f"{subject} runs between <strong>{first}</strong> and <strong>{last}</strong>"
+        return []
+    first, last = facts.ends
+    verb = "loops from" if first == last else "runs between"
+    where = first if first == last else f"{first} and {last}"
+    lead = f"The Route {route_id} trolley line {verb}" if vehicle == "trolley" else verb.capitalize()
+    plain = f"{lead} {where}"
+    sentences = [f"{plain}."]
     if facts.streets:
-        sentence += f", mostly along {join_list([html.escape(s) for s in facts.streets])}"
-    return f"<p>{sentence}.</p>"
+        sentences.insert(0, f"{plain}, mostly along {join_list(facts.streets)}.")
+    return sentences
 
 
-def credits_line(areas: list[dict], landmarks: list[str]) -> str:
+def about_text(route_id: str, vehicle: str, facts: Facts, places: dict) -> str:
+    """One paragraph of at most ABOUT_MAX_WORDS words, in whole sentences: where the route
+    runs, then the places near its stops. The least useful sentences go first."""
+    landmarks = places.get("landmarks", [])[:ABOUT_MAX_LANDMARKS]
+    extras = []
+    if landmarks:
+        extras.append(f"Near its stops: {join_list(landmarks)}.")
+    if facts.rail:
+        extras.append(f"Regional Rail stations near its stops: {join_list(facts.rail)}.")
+
+    def words(sentences: list[str]) -> int:
+        return len(" ".join(sentences).split())
+
+    candidates = runs_sentences(route_id, vehicle, facts) or [
+        f"Route {route_id} {plural(vehicle)} are shown live above, with their next stops."]
+    chosen = [candidates[-1]]
+    for runs in candidates:
+        if words([runs]) <= ABOUT_MAX_WORDS:
+            chosen = [runs]
+            break
+    for extra in extras:
+        if words(chosen + [extra]) > ABOUT_MAX_WORDS:
+            break
+        chosen.append(extra)
+    return html.escape(" ".join(chosen), quote=False)
+
+
+def _details(details_id: str, label: str, count: int, body: str) -> str:
+    return (f'<details id="{details_id}"><summary><span class="summary-label">{label}</span> '
+            f'<span class="summary-count">({count})</span></summary>{body}</details>')
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+
+
+def stop_details(facts: Facts) -> list[str]:
+    """Each direction's stops, folded away, with an id a link can open (#stops-southbound)."""
+    blocks, used = [], set()
+    for index, direction in enumerate(facts.stop_lists, start=1):
+        stops = direction["stops"]
+        name = direction["name"]
+        label = f"{name} stops" if name else f"Stops to {facts_lib.place_name(stops[-1])}"
+        details_id = f"stops-{_slug(name) or index}"
+        if details_id in used:
+            details_id = f"{details_id}-{index}"
+        used.add(details_id)
+        items = "".join(f"<li>{html.escape(stop)}</li>" for stop in stops)
+        blocks.append(_details(details_id, html.escape(label), len(stops),
+                               f'<ol class="stop-list">{items}</ol>'))
+    return blocks
+
+
+def about_details(route_id: str, facts: Facts, places: dict, built: frozenset[str]) -> str:
+    """Stops, areas, and connecting routes, each folded away."""
+    blocks = stop_details(facts)
+    areas = places.get("areas", [])
+    if areas:
+        names = join_list([html.escape(a["name"]) for a in areas])
+        blocks.append(_details("neighborhoods", area_label(areas), len(areas),
+                               f'<p class="details-text">{names}.</p>'))
+    if facts.connections:
+        links = []
+        for other in facts.connections:
+            label = html.escape(route_label(other))
+            links.append(f'<a href="/route/{other}">{label}</a>' if other in built else label)
+        note = (f"Routes that stop within {facts_lib.CONNECTION_RADIUS_M} meters of a "
+                f"Route {route_id} stop.")
+        blocks.append(_details("connections", "Connecting routes", len(facts.connections),
+                               f'<p class="route-links">{", ".join(links)}</p>'
+                               f'<p class="details-note">{note}</p>'))
+    return "\n      ".join(blocks)
+
+
+def source_note(places: dict) -> str:
+    """Credits for the area and landmark names, in the footer."""
+    areas = places.get("areas", [])
     credits = []
     if any(a["in_philadelphia"] for a in areas):
         credits.append(f'Neighborhoods: <a href="{NEIGHBORHOODS_SOURCE}">Philadelphia '
@@ -244,139 +262,160 @@ def credits_line(areas: list[dict], landmarks: list[str]) -> str:
                        f'<a href="{NEIGHBORHOODS_LICENSE}" rel="license">CC BY 4.0</a>.')
     if any(not a["in_philadelphia"] for a in areas):
         credits.append("Towns: U.S. Census Bureau.")
-    if landmarks:
+    if places.get("landmarks"):
         credits.append(f'Landmarks: © <a href="{OSM_COPYRIGHT}">OpenStreetMap contributors</a>.')
-    return f'<p class="source-note">{" ".join(credits)}</p>' if credits else ""
+    return f'<p>{" ".join(credits)}</p>' if credits else ""
 
 
-def goes_section(route_id: str, vehicle: str, facts: Facts, places: dict) -> str:
-    """Where the route runs: ends and streets, areas, landmarks, and stations."""
-    areas = places.get("areas", [])
-    landmarks = places.get("landmarks", [])
-    lines = [summary_sentence(route_id, vehicle, facts)]
-    if areas:
-        names = join_list([html.escape(a["name"]) for a in areas])
-        lines.append(f"<p><strong>{area_label(areas)} it stops in:</strong> {names}.</p>")
-    if landmarks:
-        names = join_list([html.escape(n) for n in landmarks])
-        lines.append(f"<p><strong>Near its stops:</strong> {names}.</p>")
-    if facts.centers:
-        names = join_list([html.escape(n) for n in facts.centers])
-        lines.append(f"<p><strong>Transit centers it stops at:</strong> {names}.</p>")
-    if facts.rail:
-        names = join_list([html.escape(n) for n in facts.rail])
-        lines.append(f"<p><strong>Regional Rail stations near its stops:</strong> {names}.</p>")
-    lines.append(credits_line(areas, landmarks))
-    lines = [line for line in lines if line]
-    return _section("goes", f"Where Route {route_id} goes", lines) if lines else ""
+def where_answer(route_id: str, vehicle: str, refresh_secs: int) -> str:
+    """The answer to "Where is the Route N bus right now?", now that the page itself shows it."""
+    return (f"The top of this page shows every Route {route_id} {vehicle} that's reporting its "
+            f"position, with its next stop and how old its position is, updated every "
+            f"{refresh_secs} seconds while the page is open. Press Show me to see where you are "
+            f"on the map. The free BusNeighbor app shows Route {route_id} {plural(vehicle)} on a "
+            f"full map, with detours.")
 
 
-def connections_section(route_id: str, facts: Facts, built: frozenset[str]) -> str:
-    if not facts.connections:
-        return ""
-    items = []
-    for other in facts.connections:
-        label = html.escape(other)
-        if other in built:
-            items.append(f'<li><a class="route-tag" href="/route/{other}">{label}</a></li>')
-        else:
-            items.append(f'<li><span class="route-tag">{label}</span></li>')
-    count = len(facts.connections)
-    return _section("connections", "Connecting routes", [
-        f"<p>{count} other {'route stops' if count == 1 else 'routes stop'} within "
-        f"{facts_lib.CONNECTION_RADIUS_M} meters of a Route {route_id} stop.</p>",
-        f'<ul class="route-tags">{"".join(items)}</ul>',
-    ])
+def questions(route_id: str, vehicle: str, refresh_secs: int) -> list[tuple[str, str]]:
+    """The page's questions, each with its answer as HTML."""
+    schedule = SCHEDULE_URL.format(route=route_id)
+    return [
+        (f"Where is the Route {route_id} {vehicle} right now?",
+         html.escape(where_answer(route_id, vehicle, refresh_secs), quote=False)),
+        (f"Does BusNeighbor show Route {route_id} detours?",
+         f"Yes. When Route {route_id} is detoured, BusNeighbor shows where the {vehicle} goes "
+         f"instead, on the map and as a card that lists the streets it takes, turn by turn."),
+        (f"Where can I find the Route {route_id} schedule?",
+         f"BusNeighbor is an independent app and doesn't publish schedules. SEPTA, which runs "
+         f"Route {route_id}, posts schedules and fares on its own website: "
+         f'<a href="{schedule}" rel="noopener external">Route {route_id} schedule on '
+         f"septa.org</a>."),
+    ]
 
 
-def stops_section(facts: Facts) -> str:
-    if not facts.stop_lists:
-        return ""
-    lines = []
-    for direction in facts.stop_lists:
-        stops = direction["stops"]
-        end = facts_lib.place_name(stops[-1])
-        heading = f"{direction['name']} to {end}" if direction["name"] else f"To {end}"
-        items = "".join(f"<li>{html.escape(name)}</li>" for name in stops)
-        lines.append(f"<details><summary>{html.escape(heading)} ({len(stops)} stops)</summary>"
-                     f'<ol class="stop-list">{items}</ol></details>')
-    return _section("stops", "All stops", lines)
+def questions_html(faq: list[tuple[str, str]]) -> str:
+    return "\n      ".join(f"<details><summary>{html.escape(q)}</summary><p>{a}</p></details>"
+                           for q, a in faq)
 
 
-def description_text(route_id: str, vehicle: str, facts: Facts) -> str:
-    """The meta description: whole sentences only, dropping the least useful to fit."""
+def plain_text(fragment: str) -> str:
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", "", fragment)).split())
+
+
+def description_text(route_id: str, vehicle: str, facts: Facts,
+                     refresh_secs: int = MIN_ADVERTISED_REFRESH_SECS) -> str:
+    """The meta description: the question a searcher asks, then what the page does. Whole
+    sentences only, dropping the least useful to fit."""
+    question = f"Where's the Route {route_id} {vehicle} right now?"
+    extra = f" Each {vehicle}'s next stop, updated every {refresh_secs} seconds."
     between = f" between {facts.ends[0]} and {facts.ends[1]}" if facts.ends and \
         facts.ends[0] != facts.ends[1] else ""
+    candidates = []
     for ends in dict.fromkeys([between, ""]):
-        core = f"Track SEPTA Route {route_id} {plural(vehicle)}{ends} on a live map, with detours."
-        for extras in (DESCRIPTION_EXTRAS, DESCRIPTION_EXTRAS[1:], DESCRIPTION_EXTRAS[:1]):
-            text = core + "".join(extras)
-            if len(text) <= MAX_DESCRIPTION:
-                return text
-        if len(core) <= MAX_DESCRIPTION:
-            return core
-    return core
+        core = f"{question} Track SEPTA Route {route_id} {plural(vehicle)}{ends} on a live map."
+        candidates += [core + extra, core]
+    return next((text for text in candidates if len(text) <= MAX_DESCRIPTION), candidates[-1])
 
 
-def structured_data(route_id: str, url: str) -> str:
-    """JSON-LD: where the page sits on the site, and the app it's about."""
-    document = {
-        "@context": "https://schema.org",
-        "@graph": [
-            {
-                "@type": "BreadcrumbList",
-                "itemListElement": [
-                    {"@type": "ListItem", "position": 1, "name": "BusNeighbor", "item": f"{SITE}/"},
-                    {"@type": "ListItem", "position": 2, "name": "Routes", "item": INDEX_URL},
-                    {"@type": "ListItem", "position": 3, "name": f"Route {route_id}", "item": url},
-                ],
-            },
-            {
-                "@type": "MobileApplication",
-                "name": "BusNeighbor",
-                "url": f"{SITE}/",
-                "applicationCategory": "TravelApplication",
-                "operatingSystem": "iOS, Android",
-                "isAccessibleForFree": True,
-                "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
-                "sameAs": list(STORE_URLS),
-            },
-        ],
-    }
+def structured_data(route_id: str, url: str, faq: list[tuple[str, str]] = ()) -> str:
+    """JSON-LD: where the page sits on the site, the app it's about, and its questions."""
+    graph = [
+        {
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+                {"@type": "ListItem", "position": 1, "name": "BusNeighbor", "item": f"{SITE}/"},
+                {"@type": "ListItem", "position": 2, "name": "Routes", "item": INDEX_URL},
+                {"@type": "ListItem", "position": 3, "name": f"Route {route_id}", "item": url},
+            ],
+        },
+        {
+            "@type": "MobileApplication",
+            "name": "BusNeighbor",
+            "url": f"{SITE}/",
+            "applicationCategory": "TravelApplication",
+            "operatingSystem": "iOS, Android",
+            "isAccessibleForFree": True,
+            "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+            "sameAs": list(STORE_URLS),
+        },
+    ]
+    if faq:
+        graph.append({
+            "@type": "FAQPage",
+            "mainEntity": [{"@type": "Question", "name": q,
+                            "acceptedAnswer": {"@type": "Answer", "text": plain_text(a)}}
+                           for q, a in faq],
+        })
+    document = {"@context": "https://schema.org", "@graph": graph}
     # "</" can't end the script element early once it's escaped.
-    return json.dumps(document, indent=2).replace("</", "<\\/")
+    return json.dumps(document, indent=2, ensure_ascii=False).replace("</", "<\\/")
 
 
-def render_page(template: string.Template, route_id: str, name: str, src: Sources) -> str:
+def live_data(route_id: str, vehicle: str, src: Sources) -> dict:
+    """Everything the live section needs for one route: the heading word and last stop of each
+    direction, its stops in trip order and their names, and its line."""
+    patterns = src.shapes.get(route_id, [])
+    terminals, stop_order = {}, {}
+    for pattern in patterns:
+        direction = str(pattern.get("dir"))
+        stop_ids = pattern.get("stops") or []
+        if stop_ids:
+            stop_order[direction] = stop_ids
+        known = [s for s in stop_ids if s in src.stops]
+        if known:
+            terminals[direction] = facts_lib.place_name(
+                facts_lib.clean_stop_name(src.stops[known[-1]][0]))
+    stop_ids = sorted({s for p in patterns for s in p.get("stops") or []})
+    return {
+        "routes": [route_id],
+        "vehicleNoun": vehicle,
+        "directions": {route_id: src.directions.get(route_id, {})},
+        "terminals": {route_id: terminals},
+        "stopOrder": {route_id: stop_order},
+        "stopNames": {s: src.stops[s][0] for s in stop_ids if s in src.stops},
+        "lines": {route_id: [p["primary"] for p in patterns if p.get("primary")]},
+        "scheduleUrls": {route_id: SCHEDULE_URL.format(route=route_id)},
+    }
+
+
+def live_data_json(data: dict) -> str:
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+
+
+def render_page(template: string.Template, route_id: str, name: str, src: Sources,
+                data: dict | None = None) -> str:
     vehicle = vehicle_noun(route_id)
-    shapes = src.shapes.get(route_id, [])
-    directions = [d["name"] for d in shapes if d.get("name")]
-    svg, caption = shape_svg(route_id, shapes)
     facts = derive_facts(route_id, src)
-    named = f": {name}" if name else ""
-    title = f"SEPTA Route {route_id} {vehicle.title()} Tracker{named} | BusNeighbor"
+    places = src.places.get(route_id, {})
+    named = f", {name}" if name else ""
+    title = f"SEPTA Route {route_id} {vehicle.title()} Tracker: Live Map{named} | BusNeighbor"
     url = f"{SITE}/route/{route_id}"
+    faq = questions(route_id, vehicle, src.refresh_secs)
+    subtitle = name.replace(" to ", " – ") if name else ""
+    data = data if data is not None else live_data(route_id, vehicle, src)
     return template.substitute(
         title=html.escape(title),
-        description=html.escape(description_text(route_id, vehicle, facts)),
+        description=html.escape(description_text(route_id, vehicle, facts, src.refresh_secs)),
         url=url,
         go_url=f"{SITE}/go?routes={route_id}",
-        schedule_url=SCHEDULE_URL.format(route=route_id),
         route_id=route_id,
-        name_html=keep_together(name or f"Route {route_id}"),
-        vehicle=vehicle,
-        directions=html.escape(" and ".join(directions) if directions else "both ways"),
-        shape_svg=svg,
-        caption=html.escape(caption),
-        goes_section=goes_section(route_id, vehicle, facts, src.places.get(route_id, {})),
-        connections_section=connections_section(route_id, facts, src.built),
-        stops_section=stops_section(facts),
-        structured_data=structured_data(route_id, url),
+        subtitle=f'<p class="route-sub">{html.escape(subtitle)}</p>' if subtitle else "",
+        live_heading=f"Route {route_id} {plural(vehicle)} right now",
+        map_label=f"Map of Route {route_id}.",
+        live_plural=plural(vehicle),
+        tracked="",
+        about=about_text(route_id, vehicle, facts, places),
+        details=about_details(route_id, facts, places, src.built),
+        questions=questions_html(faq),
+        source_note=source_note(places),
+        structured_data=structured_data(route_id, url, faq),
+        live_data=live_data_json(data).replace("</", "<\\/"),
     )
 
 
 def build(meta: dict, shapes: dict, names: dict, output_dir: Path, only: list[str] | None,
-          places: dict, stops: dict) -> tuple[list[str], Sources]:
+          places: dict, stops: dict, live_data_dir: Path | None = None,
+          refresh_secs: int = MIN_ADVERTISED_REFRESH_SECS) -> tuple[list[str], Sources]:
     offered = offered_routes(meta)
     routes = [r for r in offered if r not in SHUTTLES]
     if only:
@@ -391,14 +430,22 @@ def build(meta: dict, shapes: dict, names: dict, output_dir: Path, only: list[st
         places=places.get("routes", {}),
         offered=offered,
         built=frozenset(routes),
+        directions=meta.get("directions", {}),
+        refresh_secs=refresh_secs,
     )
-    # Shared pieces (footer, store badges) first, then the per-route values.
+    # Shared pieces (header, live section, footer) first, then the per-route values.
     source = build_site.expand_includes(TEMPLATE.read_text(encoding="utf-8"))
     template = string.Template(source)
     output_dir.mkdir(parents=True, exist_ok=True)
+    if live_data_dir:
+        live_data_dir.mkdir(parents=True, exist_ok=True)
     for route_id in routes:
-        page = render_page(template, route_id, names.get(route_id, ""), src)
+        data = live_data(route_id, vehicle_noun(route_id), src)
+        page = render_page(template, route_id, names.get(route_id, ""), src, data)
         (output_dir / f"{route_id}.html").write_text(page, encoding="utf-8")
+        if live_data_dir:
+            (live_data_dir / f"{route_id}.json").write_text(live_data_json(data) + "\n",
+                                                            encoding="utf-8")
     return routes, src
 
 
@@ -474,6 +521,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--stops", required=True, help="route_stops.json")
     parser.add_argument("--places", default=str(PLACES))
     parser.add_argument("--name-overrides", default=str(NAME_OVERRIDES))
+    parser.add_argument("--live-config", default=str(LIVE_CONFIG),
+                        help="live-config.json, for the refresh the page text states")
+    parser.add_argument("--live-data-dir", help="also write each route's live data here")
     parser.add_argument("--routes", help="comma-separated subset to build")
     parser.add_argument("--index", help="also write the index of route pages here")
     parser.add_argument("--sitemap", help="also write the sitemap here")
@@ -482,7 +532,9 @@ def main(argv: list[str] | None = None) -> int:
     shapes = _load(args.shapes)
     names = apply_name_overrides(_load(args.names), _load(args.name_overrides))
     written, src = build(_load(args.meta), shapes, names, Path(args.output_dir), only,
-                         _load(args.places), _load(args.stops))
+                         _load(args.places), _load(args.stops),
+                         Path(args.live_data_dir) if args.live_data_dir else None,
+                         advertised_refresh_secs(Path(args.live_config)))
     print(f"wrote {len(written)} route pages")
     if args.index:
         build_index(written, names, src, Path(args.index))
