@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - '*.js'
+      - 'live-config.json'
       - 'vendor/**'
       - 'tests/js/**'
       - '.github/workflows/js-tests.yml'
