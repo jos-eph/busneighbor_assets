@@ -660,7 +660,7 @@ export function mountLiveList(root, options) {
   function renderTracked(model) {
     if (!parts.tracked || !track.length) return;
     const cards = model.tracked.map(({ routeId, vehicle, row }) => {
-      const card = el('div', row?.stale ? 'tracked-card is-stale' : 'tracked-card');
+      const card = el('div', 'tracked-card');
       const title = el('p', 'tracked-title');
       title.append(el('span', 'tracked-dot'), `${capitalize(vehicleNoun)} ${vehicle}`);
       title.firstChild.setAttribute('aria-hidden', 'true');
@@ -674,12 +674,9 @@ export function mountLiveList(root, options) {
       }
       card.append(el('p', 'tracked-where', capitalize(whereText(row))));
       const meta = el('p', 'tracked-meta', `Route ${routeId}`);
+      // No age here: it would stand still between refreshes. The list's row for this vehicle
+      // shows it.
       if (row.heading) meta.append(` · ${row.heading}${row.terminal ? ` to ${row.terminal}` : ''}`);
-      const age = el('span', 'tracked-age');
-      const shownAge = el('span', null, ` · ${row.age.short} ago`);
-      shownAge.setAttribute('aria-hidden', 'true');
-      age.append(shownAge, hidden(`, ${row.age.spoken}`));
-      meta.append(age);
       card.append(meta);
       return card;
     });
