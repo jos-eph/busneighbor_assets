@@ -9,8 +9,8 @@ export const CONFIG_TIMEOUT_MS = 2_000;
 
 // The file's keys and their defaults. refreshSeconds is the app's refreshLocationSecs;
 // refreshButtonMinSeconds its manualRefreshThrottle; alertsRefreshMinutes its
-// refreshAlertsMinutes (busneighbor_oss config_constants.dart). idlePauseSeconds is the owner's
-// choice (2026-12-10).
+// refreshAlertsMinutes (busneighbor_oss config_constants.dart). idlePauseSeconds is the
+// website's own: the app has no idle pause.
 export const DEFAULTS = Object.freeze({
   refreshSeconds: 20,
   idlePauseSeconds: 120,

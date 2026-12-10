@@ -13,7 +13,7 @@ test('the defaults: the app\'s 20 s refresh and 10 s Refresh limit, a 2-minute i
   });
 });
 
-// The file is the switch the owner changes, so only its form is checked, not its values.
+// The file is the switch that gets changed, so only its form is checked, not its values.
 test('the shipped live-config.json has no problems', () => {
   const file = JSON.parse(readFileSync(new URL('../../live-config.json', import.meta.url)));
   assert.deepEqual(parseLiveSettings(file).problems, []);

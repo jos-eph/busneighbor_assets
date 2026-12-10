@@ -1,6 +1,6 @@
-// Wires a page's "Live now" section. The list starts at once. Every page opens with the map shown
-// (the owner's call, 2026-12-10); Hide map lasts until the page is closed or reloaded. The map's
-// code, style, fonts, and tiles load only when it's shown and near the screen. Show me and the vehicle numbers in the list use
+// Wires a page's "Live now" section. The list starts at once. Every page opens with the map shown;
+// Hide map lasts until the page is closed or reloaded. The map's code, style, fonts, and tiles
+// load only when it's shown and near the screen. Show me and the vehicle numbers in the list use
 // the map: both are offered only while it's shown.
 import { mountLiveList } from './livelist.js';
 import { mountShowMe } from './livelocate.js';

@@ -46,7 +46,7 @@ export function goPageModel(search, offered) {
       routes,
       track,
       badge: busRoutes.length === 1 ? busRoutes[0] : null,
-      // The agency's name is in the shared-bus title so people recognize it (owner, 2026-12-10).
+      // The agency's name is in the shared-bus title so people recognize it.
       title: one ? `SEPTA Bus ${track[0].vehicle} on Route ${track[0].route}` : `Shared SEPTA buses on ${routesPhrase(busRoutes)}`,
       subtitle: one ? 'Someone shared this bus with you.' : 'Someone shared these buses with you.',
       appHeading: one ? `Follow bus ${track[0].vehicle} in BusNeighbor` : 'Follow these buses in BusNeighbor',
