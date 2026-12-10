@@ -335,21 +335,3 @@ export async function initSharePage(root = document, { preselect = [], onLink = 
 
   await load();
 }
-
-export async function initGoPage(root = document, { loadRoutes = fetchRoutes } = {}) {
-  let offered = null;
-  try {
-    offered = await loadRoutes();
-  } catch (error) {
-    console.error(error);
-  }
-  const { summary, hint, href } = goPageContent(location.search, offered);
-  // textContent only: the ids come from the URL.
-  root.getElementById('go-summary').textContent = summary;
-  const hintNode = root.getElementById('go-hint');
-  hintNode.textContent = hint ?? '';
-  hintNode.hidden = hint === null;
-  const open = root.getElementById('go-open');
-  open.hidden = href === null;
-  if (href !== null) open.href = href;
-}
