@@ -394,18 +394,45 @@ in the CSV, and does nothing once none are left.
 
 bus.dydx.org is built by
 [`.github/workflows/deploy-privacy-policy.yml`](.github/workflows/deploy-privacy-policy.yml)
-into plain static files. Shared pieces (footer, store badges, brand link) live in
-`partials/` and are filled in at build time by `build_site.py`, so a page in the
-repository shows `<!-- #include … -->` markers until it is built. The route pages
-come from `route_page.html` via `build_route_pages.py`, which derives each route's
-ends, streets, stops, stations, and connections from `septashapes.json` and
+into plain static files. Shared pieces (footer, store badges, brand link, and the
+live pages' header, live section, and legal lines) live in `partials/` and are
+filled in at build time by `build_site.py`, so a page in the repository shows
+`<!-- #include … -->` markers until it is built. The route pages come from
+`route_page.html` via `build_route_pages.py`, which derives each route's ends,
+streets, stops, stations, and connections from `septashapes.json` and
 `route_stops.json` (`route_facts.py`). Neighborhoods and landmarks come from
 `route_places.json`, with their sources and licenses recorded in the file, and
 `route_name_overrides.json` spells out abbreviated route names. The same step
 writes the index of route pages (`routes_page.html`) and the sitemap: the fixed
 entries in `sitemap.xml`, then the index and every route page.
 
-To preview, build into a folder and serve it:
+### Live buses
+
+Every route page, and the shared-link page `go.html`, opens with the route's
+buses right now: a list in trip order and a fixed map. The browser fetches the
+whole-system vehicle and alert files from the mirror's browser paths, which
+answer only pages on bus.dydx.org, and decodes them itself (`gtfsrt.js`), so a
+request never says which route is open. `livelist.js` refreshes only while the
+window is in front and pauses after a stretch with no input; `livemap.js` draws
+the map with OpenLayers, the quiet styles in `map_styles/`, and the vector tiles
+the deploy copies from the `lovmaps` release (checked against its SHA-256).
+Each route page embeds its route data; the deploy also writes it to
+`live-data/<route>.json` for `go.html`.
+
+`live-config.json` sets how often every page refreshes, when an untouched page
+pauses, and whether the Refresh button shows. Pages read it when they open. The
+deploy checks it first and fails on any mistake, so the previous settings stay
+live; the route pages' text ("updated every 30 seconds") follows a slower
+`refreshSeconds` at the same deploy.
+
+The map's code is one bundle, `vendor/openlayers/olmap.mjs`, built from exact
+pins by `tools/ol_bundle/build.sh` (needs Node and npm; the README beside the
+bundle records its SHA-256). `tools/build_quiet_style.py` writes the map styles,
+and `--check` fails if they're stale.
+
+### Preview
+
+Build into a folder following the workflow's steps, then serve it:
 
 ```
 python3 build_site.py --output-dir _site
@@ -414,3 +441,8 @@ python3 -m http.server --directory _site
 ```
 
 The route picker also needs `septameta.json` from the `current` release in `_site`.
+The route pages need the workflow's route-page and tile steps, and a server that
+answers range requests and serves `/route/23` from `route/23.html`, as GitHub
+Pages does. Live data loads only on bus.dydx.org itself.
+
+Tests: `python3 -m unittest discover -s tests` and `node --test tests/js/`.
