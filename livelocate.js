@@ -1,16 +1,20 @@
 // "Show me": puts the visitor on the live map. The position stays in the browser: it's never sent
-// anywhere, stored, or put in a link. Only the choice to use Show me is remembered, so a visitor
-// who allowed location isn't asked to press it on every page. The text helpers are pure (tested
-// in Node); mountShowMe owns the button, the status line, and the position watch.
+// anywhere, saved, or put in a link, and only the latest one is kept, in the page's memory. Only
+// the choice to use Show me is remembered, so a visitor who allowed location isn't asked to press
+// it on every page. The text helpers are pure (tested in Node); mountShowMe owns the button, the
+// status line, and the position watch.
 import { milesText } from './livemap_model.js';
 
 // Remembered on this device for every route and shared-link page: '1' while Show me is on.
 export const SHOW_ME_KEY = 'busneighbor.showMe';
 // The app's locationPermissionRequestTimeout: long enough to read the browser's question.
 export const LOCATE_TIMEOUT_MS = 30_000;
-// A position this recent is good enough for the first fix.
+// Turning Show me back on within this long puts the visitor back where they last were at once,
+// while the browser finds them again.
 export const LOCATE_MAX_AGE_MS = 15_000;
-const LOCATE_OPTIONS = Object.freeze({ enableHighAccuracy: true, maximumAge: LOCATE_MAX_AGE_MS, timeout: LOCATE_TIMEOUT_MS });
+// maximumAge 0: always a fresh position from the browser, never one cached from earlier (which
+// can be a coarse network fix, far from where the visitor is).
+const LOCATE_OPTIONS = Object.freeze({ enableHighAccuracy: true, maximumAge: 0, timeout: LOCATE_TIMEOUT_MS });
 // GeolocationPositionError codes.
 const PERMISSION_DENIED = 1;
 const TIMEOUT = 3;
@@ -56,9 +60,10 @@ function store(view, on) {
  * @param {() => Promise<{setYou: Function}|undefined>} options.getMap loads the map if needed
  * @param {(text: string) => void} options.announce the live list's status region
  * @param {string[]} options.routes
+ * @param {() => number} [options.now] the clock, in ms (tests)
  * @returns {{start: () => void, stop: () => void, setAvailable: (on: boolean) => void, destroy: () => void}}
  */
-export function mountShowMe({ button, status, getMap, announce, routes }) {
+export function mountShowMe({ button, status, getMap, announce, routes, now = () => Date.now() }) {
   const doc = button.ownerDocument;
   const view = doc.defaultView;
   const geolocation = view.navigator.geolocation;
@@ -66,6 +71,12 @@ export function mountShowMe({ button, status, getMap, announce, routes }) {
   let watchId = null;
   let lastText = null;
   let available = true;
+  // Each start and stop begins a new session. A position or a map update that finishes after the
+  // session it belongs to has ended is dropped, so turning Show me off and on quickly can't leave
+  // the map without the visitor (or with them after they turned it off).
+  let session = 0;
+  let located = false; // this session has drawn the visitor at least once
+  let lastFix = null; // { lon, lat, at }: the most recent position, kept only in this page
 
   function say(text, { speak }) {
     status.hidden = !text;
@@ -80,7 +91,11 @@ export function mountShowMe({ button, status, getMap, announce, routes }) {
 
   function watch() {
     if (watchId !== null || !geolocation) return;
-    watchId = geolocation.watchPosition(onPosition, onError, LOCATE_OPTIONS);
+    const mine = session;
+    watchId = geolocation.watchPosition((position) => {
+      lastFix = { lon: position.coords.longitude, lat: position.coords.latitude, at: now() };
+      show(lastFix, mine);
+    }, (error) => onError(error, mine), LOCATE_OPTIONS);
   }
 
   function unwatch() {
@@ -88,17 +103,22 @@ export function mountShowMe({ button, status, getMap, announce, routes }) {
     watchId = null;
   }
 
-  async function onPosition(position) {
-    if (!wanted) return;
-    button.removeAttribute('aria-busy');
+  async function show(fix, mine) {
+    if (!wanted || mine !== session) return;
     const map = await getMap();
-    if (!map || !wanted) return;
-    const result = map.setYou({ lon: position.coords.longitude, lat: position.coords.latitude });
+    if (!map || !wanted || mine !== session) return;
+    button.removeAttribute('aria-busy');
+    located = true;
+    const result = map.setYou({ lon: fix.lon, lat: fix.lat });
     say(locateResultText(result, routes), { speak: true });
   }
 
-  function onError(error) {
+  function onError(error, mine) {
+    if (mine !== session) return;
     const denied = error?.code === PERMISSION_DENIED;
+    // Once the visitor is on the map, a slow or missing update (a timeout while standing still,
+    // a moment without a signal) leaves them where they were; the watch carries on.
+    if (located && !denied) return;
     stop({ remember: !denied });
     if (denied) store(view, false);
     say(locateErrorText(error?.code, { secure: view.isSecureContext }), { speak: true });
@@ -110,22 +130,34 @@ export function mountShowMe({ button, status, getMap, announce, routes }) {
       say(locateErrorText(null, { secure: view.isSecureContext }), { speak: true });
       return;
     }
+    session += 1;
+    located = false;
     wanted = true;
     store(view, true);
     setLabel();
     button.setAttribute('aria-busy', 'true');
     say('Finding you…', { speak: false });
     watch();
+    const mine = session;
+    if (lastFix && now() - lastFix.at <= LOCATE_MAX_AGE_MS) {
+      show(lastFix, mine);
+    } else {
+      // A quick off and on can skip stop's clearing: take an old position off until a new one comes.
+      getMap().then((map) => { if (mine === session && !located) map?.setYou(null); }).catch(() => {});
+    }
   }
 
   function stop({ remember = false } = {}) {
+    session += 1;
+    const mine = session;
     wanted = false;
+    located = false;
     unwatch();
     if (!remember) store(view, false);
     setLabel();
     button.removeAttribute('aria-busy');
     say(null, { speak: false });
-    getMap().then((map) => map?.setYou(null)).catch(() => {});
+    getMap().then((map) => { if (mine === session) map?.setYou(null); }).catch(() => {});
   }
 
   function onClick() {
