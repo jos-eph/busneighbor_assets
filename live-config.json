@@ -1,0 +1,8 @@
+{
+  "_about": "Live-update settings for every route page and shared link. Pages read this file when they open. Each number is held to a safe range, and a broken file means the built-in defaults: refresh every 20 seconds, pause after 120 seconds untouched, Refresh button on and limited to once per 10 seconds (this file turns it off), alerts every 10 minutes.",
+  "refreshSeconds": 20,
+  "idlePauseSeconds": 120,
+  "refreshButton": false,
+  "refreshButtonMinSeconds": 10,
+  "alertsRefreshMinutes": 10
+}

@@ -1,0 +1,28 @@
+Copyright 2026 Joseph D. Mirarchi. All rights reserved.
+
+This notice covers every file in this directory and its subdirectories: the
+map style files (style.*.json), directory.json, and the preview images in
+thumbs/.
+
+These files are NOT licensed under the Apache License, Version 2.0 that
+covers the rest of this repository, and no open-source license applies to
+them. You may not copy, modify, distribute, sublicense, or create derivative
+works of them, in whole or in part, without the copyright holder's prior
+written permission.
+
+The only permissions granted are:
+
+  1. Viewing these files, and forking this repository, on GitHub, to the
+     extent GitHub's Terms of Service require.
+  2. Using the unmodified files to build and run BusNeighbor from this
+     repository for personal evaluation, or to develop and test a
+     contribution to this repository. Builds made this way may not be
+     distributed.
+
+A fork that is distributed must replace these files with map styles of its
+own.
+
+The preview images in thumbs/ depict map data (c) OpenStreetMap contributors,
+available under the Open Database License
+(https://www.openstreetmap.org/copyright). This notice covers only the
+styling; it places no restriction on that data.
