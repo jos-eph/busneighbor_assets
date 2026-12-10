@@ -28,6 +28,20 @@ on:
       - 'route_places.json'
       - 'build_site.py'
       - 'partials/**'
+      - 'route.css'
+      - 'gtfsrt.js'
+      - 'livesettings.js'
+      - 'livelist.js'
+      - 'livelocate.js'
+      - 'livemap_model.js'
+      - 'livemap.js'
+      - 'livepage.js'
+      - 'routepage.js'
+      - 'gopage.js'
+      - 'live-config.json'
+      - 'map_styles/**'
+      - 'fonts/**'
+      - 'map_fonts.css'
       - '.well-known/**'
       - '.github/workflows/deploy-privacy-policy.yml'
   # The route pages read septameta.json from the site, so redeploy whenever a
@@ -55,6 +69,13 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7.0.1
 
+      # live-config.json sets how often every route page and shared link
+      # refreshes. A mistake in it fails the build here, before anything is
+      # copied, so the previous deploy and its settings stay live.
+      - name: Check the live settings
+        run: |
+          node --input-type=module -e "import { parseLiveSettings } from './livesettings.js'; import { readFileSync } from 'node:fs'; const { problems } = parseLiveSettings(JSON.parse(readFileSync('live-config.json', 'utf8'))); if (problems.length) { console.error(problems.join('\n')); process.exit(1); } console.log('live-config.json OK');"
+
       - name: Install Pandoc
         run: sudo apt-get update && sudo apt-get install -y pandoc
 
@@ -81,6 +102,9 @@ jobs:
           # Bing Webmaster Tools site verification.
           cp BingSiteAuth.xml _site/
           cp routelink.js routeqr.js routelink.css routepage.css _site/
+          # Route pages and shared links: the live list, its map, and the settings they read.
+          cp route.css gtfsrt.js livesettings.js livelist.js livelocate.js livemap_model.js livemap.js livepage.js routepage.js gopage.js live-config.json map_fonts.css _site/
+          cp -r map_styles fonts _site/
           # The QR encoder routeqr.js imports.
           cp -r vendor _site/
           # index, share, and go, with the shared pieces in partials/ filled in.
@@ -113,7 +137,20 @@ jobs:
           python3 build_route_pages.py --meta _site/septameta.json \
             --shapes /tmp/route-data/septashapes.json --names /tmp/route-data/route_names.json \
             --stops /tmp/route-data/route_stops.json \
-            --output-dir _site/route --index _site/routes.html --sitemap _site/sitemap.xml
+            --output-dir _site/route --live-data-dir _site/live-data \
+            --index _site/routes.html --sitemap _site/sitemap.xml
+
+      # The live map's tiles, from the lovmaps release. A download that doesn't
+      # match its published SHA-256 fails the build and leaves the previous
+      # deploy live.
+      - name: Copy the map tiles
+        run: |
+          tiles=https://github.com/jos-eph/lovmaps/releases/download/current/philly_commute_region_current.pmtiles
+          mkdir -p /tmp/tiles _site/tiles
+          curl -fsSL --retry 3 -o /tmp/tiles/philly.pmtiles "$tiles"
+          curl -fsSL --retry 3 -o /tmp/tiles/philly.pmtiles.sha256 "$tiles.sha256"
+          echo "$(cut -d' ' -f1 /tmp/tiles/philly.pmtiles.sha256)  /tmp/tiles/philly.pmtiles" | sha256sum --check --strict
+          mv /tmp/tiles/philly.pmtiles _site/tiles/philly.pmtiles
 
       - name: Upload Pages Artifact
         uses: actions/upload-pages-artifact@v5

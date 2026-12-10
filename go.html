@@ -4,42 +4,52 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light dark">
-  <!-- Every route link shares this page, so it stays out of search results. -->
+  <!-- Every shared link uses this page, so it stays out of search results. -->
   <meta name="robots" content="noindex">
-  <title>BusNeighbor — Open routes</title>
+  <title>BusNeighbor: shared link</title>
   <link rel="icon" href="/images/icon-192.png">
-  <link rel="stylesheet" href="/style.css">
-  <link rel="stylesheet" href="/routelink.css">
+  <link rel="preconnect" href="https://phl-feed.secant.cc" crossorigin>
+  <link rel="stylesheet" href="/route.css">
 </head>
-<body class="landing tool-page">
-  <a class="skip-link" href="#main-content">Skip to main content</a>
-  <header class="tool-header">
-    <div class="wrap">
-      <!-- #include brand.html -->
-    </div>
-  </header>
+<body>
+  <!-- #include live-header.html -->
 
-  <main id="main-content">
-    <div class="wrap">
-      <h1>Open routes in BusNeighbor</h1>
-      <p id="go-summary">This link shows routes in BusNeighbor.</p>
-
-      <h2>Have the app?</h2>
-      <p><a id="go-open" class="button" href="busneighbor://go" hidden>Open in BusNeighbor</a></p>
-      <p id="go-hint" class="hint">BusNeighbor asks before it changes the routes you already have.</p>
-
-      <h2>Need the app?</h2>
-      <p>BusNeighbor is free. Install it, then come back and open this link again.</p>
-      <div class="store-slot">
-        <!-- #include store-badges.html -->
+  <main class="wrap">
+    <div class="route-title">
+      <span class="route-badge" aria-hidden="true" hidden></span>
+      <div>
+        <h1 id="go-title">Open routes in BusNeighbor</h1>
+        <p class="route-sub" id="go-sub"></p>
       </div>
     </div>
+
+    <!-- #include live-section.html -->
+
+    <section id="get-app" class="app-card" aria-labelledby="app-heading">
+      <h2 id="app-heading">Open this link in BusNeighbor</h2>
+      <p><a id="go-open" class="button button-primary" href="busneighbor://go" hidden>Open in BusNeighbor</a></p>
+      <p id="go-hint" class="hint"></p>
+      <p>Don't have the app? It's free, with no ads, accounts, or tracking, and built for VoiceOver
+        and TalkBack.</p>
+      <div class="store-badges">
+        <a class="badge-apple" href="https://apps.apple.com/app/busneighbor/id6812131455"><img src="/images/app-store-badge.svg" width="144" height="48" alt="Download on the App Store"></a>
+        <a class="badge-play" href="https://play.google.com/store/apps/details?id=org.dydx.busneighbor_flutter&amp;referrer=utm_source%3Dbusneighbor_share"><img src="/images/google-play-badge.png" width="184" height="71" alt="Get it on Google Play"></a>
+      </div>
+      <p class="app-links" id="go-route-links"></p>
+    </section>
   </main>
 
-  <!-- #include footer.html -->
+  <footer class="site-footer">
+    <div class="wrap">
+      <!-- #include live-footer-nav.html -->
+      <!-- #include legal.html -->
+      <p>© 2026 Joseph D. Mirarchi</p>
+    </div>
+  </footer>
+  </div>
   <script type="module">
-    import { initGoPage } from '/routelink.js';
-    initGoPage();
+    import { initGoPage } from '/gopage.js';
+    initGoPage(document);
   </script>
 </body>
 </html>

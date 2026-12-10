@@ -1,0 +1,2 @@
+pmtiles is licensed BSD-3-Clause (package.json "license"); the package ships no license file.
+Source: 

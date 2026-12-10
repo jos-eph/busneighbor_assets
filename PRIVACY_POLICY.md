@@ -1,6 +1,6 @@
 # BusNeighbor — Privacy Policy
 
-**Effective date:** `December 8, 2026`
+**Effective date:** `December 10, 2026`
 
 BusNeighbor is a free app that shows Philadelphia public transit vehicle positions, service alerts, and a map. It is built for the general public to enjoy, but with thoughtful touches for blind and low-vision riders. This policy explains what BusNeighbor does with information on your phone, and what it sends over the network and to whom.
 
@@ -57,6 +57,12 @@ If you use a feature that needs each route's regular path, such as route lines, 
 
 To show where buses on a detoured route recently went, BusNeighbor may keep the recent positions of buses in the app's memory while it is open. This is public transit data, not information about you. It is never written to storage and never sent anywhere.
 
+### Show me, on this website's route pages
+
+If you press Show me on a route page, your browser asks whether to share your location with the page. It's used only in your browser, to draw you on the map, and is never sent to BusNeighbor or anyone else. The page remembers that you turned Show me on, not where you were.
+
+If you're near the route, the map widens to take you in, which changes which pieces of the map the page loads (see GitHub Pages in the table below).
+
 ---
 
 ## What leaves your device, and who receives it
@@ -67,8 +73,9 @@ Here is every service BusNeighbor contacts, and the most that each one can see.
 
 | Service                                 | Who runs it                  | Why BusNeighbor contacts it                                                                                  | What that service can see                                                                                                                         |
 | --------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **BusNeighbor vehicle-position mirror** | Me, using Cloudflare Workers | To fetch real-time vehicle positions, every 20 seconds or when you tap refresh, and service alerts, whenever the copy the app holds is more than 10 minutes old (it checks once a minute). For features that show where buses went on detours, it may also fetch a summary of recent bus positions, at most once each time you open the app. All of it comes from SEPTA's public data | Your IP address and the time of the request. Each file covers the entire SEPTA system, so **the requests do not reveal which routes you follow**. |
+| **BusNeighbor vehicle-position mirror** | Me, using Cloudflare Workers | To fetch real-time vehicle positions, every 20 seconds or when you tap refresh, and service alerts, whenever the copy the app holds is more than 10 minutes old (it checks once a minute). For features that show where buses went on detours, it may also fetch a summary of recent bus positions, at most once each time you open the app. **The route pages and shared links on this website** fetch the same vehicle-position file every 20 seconds (or less often, if I slow them down) while the page is in front, never while it's in the background, and stop after 2 minutes without a tap, click, scroll, or key press; they fetch service alerts at most every 10 minutes. All of it comes from SEPTA's public data | Your IP address and the time of the request. Each file covers the entire SEPTA system, for the app and the website alike, so **the requests do not reveal which routes you follow**. |
 | **GitHub Releases** (`jos-eph/lovmaps`) | GitHub, Inc.                 | To download the offline map, or — if you have not downloaded it — to stream pieces of it as you move the map | Your IP address, and, when streaming, **which portions of the map file you request**, which corresponds to the areas you pan to                   |
+| **GitHub Pages** (`bus.dydx.org`) | GitHub, Inc. | When a route page or shared link on this website shows its map, to load the pieces of the map file that map needs. Only while the map is shown; "Hide map" stops it | Your IP address, and **which portions of the map file the page requests**, which correspond to the area the map shows: the route's area, or, after you press Show me near the route, an area that also takes in where you are |
 | **GitHub Releases** (`jos-eph/busneighbor_assets`) | GitHub, Inc. | To check for an updated list of routes, at most once a day. When you use a feature that needs each route's regular path, such as route lines, also to check for an updated file of those paths, at most once a day; when no such feature is on, that file is never requested | Your IP address and the time of the request. Everyone gets the same files, so **the requests do not reveal which routes you follow**. |
 
 All of these requests use HTTPS. BusNeighbor doesn't fetch anything in the background on its own: when you switch to another app or lock your phone, it stops checking for vehicles and alerts until you return. An offline map download you started may keep going for a short while.
@@ -187,3 +194,4 @@ Questions about this policy, or about privacy in BusNeighbor:
 | October 29, 2026    | Added the compass, used on your device only to show which way you're facing. |
 | November 2, 2026    | Explained the crash reports Apple and Google may share with me. |
 | December 8, 2026    | Listed saved favorites among the settings kept on your device. |
+| December 10, 2026   | Added the route pages and shared links on bus.dydx.org: they fetch the same system-wide vehicle file as the app, only while the page is in front, and load map pieces from GitHub Pages. Show me uses your location only in your browser. |

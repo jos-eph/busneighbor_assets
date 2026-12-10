@@ -1,6 +1,7 @@
 """Unit tests for build_route_pages. Stdlib only, no network."""
 
 import contextlib
+import html
 import io
 import json
 import os
@@ -10,7 +11,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 
 import build_route_pages  # noqa: E402
 import build_septa_shapes  # noqa: E402
@@ -19,6 +21,7 @@ LINE = [(39.95, -75.15), (39.96, -75.15), (39.97, -75.149)]
 META = {
     "buses": {"route_list": ["L1", "47", " 23 ", "47", "<b>", "T1", "MANN", "310"]},
     "realtime": {"overrides": {"no_vehicle_positions": ["L1"]}},
+    "directions": {"47": {"0": "Southbound", "1": "Northbound"}},
 }
 SOUTH = ["s1", "s2", "s3", "s4", "s5", "s6"]
 SHAPES = {"routes": {
@@ -71,14 +74,6 @@ class OfferedRoutesTest(unittest.TestCase):
                                               "realtime": META["realtime"]})
 
 
-class PolylineTest(unittest.TestCase):
-    def test_round_trip(self):
-        decoded = build_route_pages.decode_polyline(build_septa_shapes.encode_polyline(LINE))
-        for (lat, lon), (want_lat, want_lon) in zip(decoded, LINE):
-            self.assertAlmostEqual(lat, want_lat, places=5)
-            self.assertAlmostEqual(lon, want_lon, places=5)
-
-
 class JoinListTest(unittest.TestCase):
     def test_serial_comma(self):
         join = build_route_pages.join_list
@@ -98,10 +93,14 @@ class AreaLabelTest(unittest.TestCase):
 
 
 class BuildTest(unittest.TestCase):
-    def build(self, only=None):
+    def build(self, only=None, **kwargs):
         out = Path(tempfile.mkdtemp())
-        written, _ = build_route_pages.build(META, SHAPES, NAMES, out, only, PLACES, STOPS)
+        written, _ = build_route_pages.build(META, SHAPES, NAMES, out, only, PLACES, STOPS, **kwargs)
         return out, written
+
+    def page(self, route_id, **kwargs):
+        out, _ = self.build(**kwargs)
+        return (out / f"{route_id}.html").read_text(encoding="utf-8")
 
     def test_writes_one_page_per_route(self):
         out, written = self.build()
@@ -118,65 +117,114 @@ class BuildTest(unittest.TestCase):
             self.build(["L1"])
 
     def test_page_content(self):
-        out, _ = self.build()
-        page = (out / "47.html").read_text(encoding="utf-8")
-        self.assertIn("<title>SEPTA Route 47 Bus Tracker: Whitman Plaza to 5th-Godfrey | "
+        page = self.page("47")
+        self.assertIn("<title>SEPTA Route 47 Bus Tracker: Live Map, Whitman Plaza to 5th-Godfrey | "
                       "BusNeighbor</title>", page)
+        self.assertEqual(page.count("Live Map"), 2)  # <title> and og:title
         self.assertIn('href="https://bus.dydx.org/route/47"', page)
-        self.assertIn('Whitman Plaza to <span class="nowrap">5th-Godfrey</span>', page)
-        self.assertIn("Southbound and Northbound", page)
-        self.assertIn("preselect: ['47']", page)
-        self.assertIn("runs mostly north and south", page)
+        self.assertIn('<p class="route-sub">Whitman Plaza – 5th-Godfrey</p>', page)
+        self.assertIn('<h2 id="live-heading">Route 47 buses right now</h2>', page)
+        self.assertIn('<link rel="stylesheet" href="/route.css">', page)
+        for old in ("/style.css", "/routepage.css", "/routelink.css", "route-picker", "shape-line",
+                    "<svg", "What BusNeighbor shows"):
+            self.assertNotIn(old, page)
+        self.assertIn('<link rel="preconnect" href="https://phl-feed.secant.cc" crossorigin>', page)
+        self.assertIn("initLiveSection(document.getElementById('live'), embeddedData(document));", page)
+        self.assertIn("openLinkedDisclosure(document);", page)
+        self.assertIn('href="/share.html?routes=47"', page)
+        self.assertIn('href="https://bus.dydx.org/go?routes=47"', page)
+        self.assertIn("utm_source%3Dbusneighbor_route", page)
         self.assertNotIn("$", page)
         self.assertNotIn("#include", page)
         self.assertIn("not affiliated with, endorsed by, or operated by SEPTA", page)
 
-    def test_summary_and_stations(self):
-        out, _ = self.build()
-        page = (out / "47.html").read_text(encoding="utf-8")
-        self.assertIn("<p>Route 47 runs between <strong>Godfrey Loop</strong> and "
-                      "<strong>Whitman Plaza</strong>, mostly along 5th Street.</p>", page)
-        self.assertIn("<strong>Regional Rail stations near its stops:</strong> Olney.", page)
+    def test_heading_order(self):
+        for route_id in ("47", "T1"):
+            page = self.page(route_id)
+            headings = re.findall(r"<(h[1-6])[^>]*>(.*?)</\1>", page)
+            self.assertEqual([tag for tag, _ in headings], ["h1", "h2", "h2", "h2", "h2"])
+            self.assertEqual(headings[0][1], f"SEPTA Route {route_id}")
+            self.assertRegex(headings[1][1], rf"^Route {route_id} \w+ right now$")
+            self.assertEqual(headings[2][1], f"About Route {route_id}")
+            self.assertTrue(headings[3][1].startswith("Track"))
+            self.assertEqual(headings[4][1], "Questions")
 
-    def test_loop_summary(self):
-        out, _ = self.build()
-        page = (out / "310.html").read_text(encoding="utf-8")
-        self.assertIn("<p>Route 310 loops from <strong>Loop Start</strong>.</p>", page)
+    def test_about(self):
+        page = self.page("47")
+        self.assertIn("<p>Runs between Godfrey Loop and Whitman Plaza, mostly along 5th Street. "
+                      "Near its stops: Pennsylvania Hospital and Whitman Plaza. "
+                      "Regional Rail stations near its stops: Olney.</p>", page)
+        self.assertIn("<p>Loops from Loop Start.</p>", self.page("310"))
 
-    def test_trolley_summary(self):
+    def test_trolley(self):
         shapes = {"routes": {"T1": [{"dir": 0, "name": "Westbound", "stops": ["s1", "s6"]}]}}
         out = Path(tempfile.mkdtemp())
         build_route_pages.build(META, shapes, NAMES, out, ["T1"], {}, STOPS)
         page = (out / "T1.html").read_text(encoding="utf-8")
         self.assertIn("The Route T1 trolley line runs between", page)
+        self.assertIn("Route T1 trolleys right now", page)
+        self.assertIn("Live trolleys need JavaScript.", page)
+        self.assertIn("<title>SEPTA Route T1 Trolley Tracker: Live Map | BusNeighbor</title>", page)
+
+    def test_about_is_at_most_sixty_words_in_whole_sentences(self):
+        facts = build_route_pages.Facts(
+            ends=("A " * 20, "B " * 20), streets=[f"Street {n}" for n in range(12)], centers=[],
+            rail=["Olney"] * 10, connections=[], stop_lists=[])
+        text = build_route_pages.about_text("47", "bus", facts, {"landmarks": ["X", "Y", "Z", "W"]})
+        self.assertLessEqual(len(text.split()), build_route_pages.ABOUT_MAX_WORDS)
+        self.assertTrue(text.endswith("."))
+        self.assertNotIn("mostly along", text)
+        self.assertNotIn("W", text.replace("Whitman", ""))  # at most three landmarks
+
+    def test_details(self):
+        page = self.page("47")
+        self.assertIn('<details id="stops-southbound"><summary><span class="summary-label">'
+                      'Southbound stops</span> <span class="summary-count">(6)</span></summary>', page)
+        self.assertIn('<details id="stops-northbound">', page)
+        self.assertIn("<li>5th Street &amp; Godfrey Avenue</li>", page)
+        self.assertIn('<details id="neighborhoods"><summary><span class="summary-label">'
+                      'Neighborhoods</span> <span class="summary-count">(3)</span></summary>'
+                      '<p class="details-text">Olney, Bella Vista, and Lower Moyamensing.</p>', page)
+        self.assertIn('<details id="connections">', page)
+        self.assertIn("Routes that stop within 100 meters of a Route 47 stop.", page)
+        towns = self.page("23")
+        self.assertIn('<span class="summary-label">Towns</span>', towns)
+        unnamed = self.page("310")
+        self.assertIn('<details id="stops-loop">', unnamed)
+
+    def test_unnamed_direction_gets_an_id_and_a_label(self):
+        page = self.page("23")
+        self.assertIn('<details id="stops-1"><summary><span class="summary-label">Stops to Whitman Plaza'
+                      '</span>', page)
+
+    def test_details_ids_are_unique(self):
+        out, _ = self.build()
+        for path in out.iterdir():
+            ids = re.findall(r'<details id="([^"]+)"', path.read_text(encoding="utf-8"))
+            self.assertEqual(len(ids), len(set(ids)), path.name)
 
     def test_connections(self):
-        out, _ = self.build()
-        page = (out / "47.html").read_text(encoding="utf-8")
-        self.assertIn("1 other route stops within 100 meters of a Route 47 stop.", page)
+        page = self.page("47")
         # 23 has a page in this build, so it's a link; the shuttle never appears.
-        self.assertIn('<a class="route-tag" href="/route/23">23</a>', page)
+        self.assertIn('<p class="route-links"><a href="/route/23">23</a></p>', page)
         self.assertNotIn("MANN", page)
 
     def test_connection_without_a_page_is_not_a_link(self):
         out = Path(tempfile.mkdtemp())
         build_route_pages.build(META, SHAPES, NAMES, out, ["47"], PLACES, STOPS)
         page = (out / "47.html").read_text(encoding="utf-8")
-        self.assertIn('<span class="route-tag">23</span>', page)
+        self.assertIn('<p class="route-links">23</p>', page)
         self.assertNotIn('href="/route/23"', page)
+
+    def test_route_label(self):
+        self.assertEqual(build_route_pages.route_label("L1_OWL"), "L1 Owl")
+        self.assertEqual(build_route_pages.route_label("47"), "47")
 
     def test_every_route_link_has_a_page(self):
         out, written = self.build()
         for path in out.iterdir():
             for target in re.findall(r'href="/route/([^"]+)"', path.read_text(encoding="utf-8")):
                 self.assertIn(target, written)
-
-    def test_stop_lists(self):
-        out, _ = self.build()
-        page = (out / "47.html").read_text(encoding="utf-8")
-        self.assertIn("<summary>Southbound to Whitman Plaza (6 stops)</summary>", page)
-        self.assertIn("<summary>Northbound to Godfrey Loop (6 stops)</summary>", page)
-        self.assertIn("<li>5th Street &amp; Godfrey Avenue</li>", page)
 
     def test_schedule_link_and_independence(self):
         out, _ = self.build()
@@ -186,81 +234,169 @@ class BuildTest(unittest.TestCase):
             self.assertIn(f'<a href="https://www.septa.org/schedules/{route_id}" '
                           f'rel="noopener external">Route {route_id} schedule on septa.org</a>',
                           page)
-            paragraph = page[page.rindex("<p>", 0, page.index("schedule on septa.org")):]
+            paragraph = page[page.rindex("<p>", 0, page.index("schedule on septa.org</a>")):]
             self.assertTrue(paragraph.startswith(
                 "<p>BusNeighbor is an independent app and doesn't publish schedules."))
 
-    def test_description(self):
-        out, _ = self.build()
-        page = (out / "47.html").read_text(encoding="utf-8")
-        description = re.search(r'<meta name="description" content="([^"]*)">', page).group(1)
-        self.assertTrue(description.startswith(
-            "Track SEPTA Route 47 buses between Godfrey Loop and Whitman Plaza"))
-        self.assertTrue(description.endswith("Free, independent app."))
-        self.assertLessEqual(len(description), build_route_pages.MAX_DESCRIPTION)
+    def test_questions(self):
+        page = self.page("47")
+        self.assertIn("<details><summary>Where is the Route 47 bus right now?</summary><p>The top of "
+                      "this page shows every Route 47 bus", page)
+        self.assertIn("updated every 30 seconds while the page is open", page)
+        self.assertNotIn("up to three", page)
 
-    def test_long_description_drops_whole_sentences(self):
+    def test_description(self):
+        page = self.page("47")
+        description = re.search(r'<meta name="description" content="([^"]*)">', page).group(1)
+        self.assertEqual(description, "Where&#x27;s the Route 47 bus right now? Track SEPTA Route 47 "
+                         "buses between Godfrey Loop and Whitman Plaza on a live map.")
+        self.assertIn(f'<meta property="og:description" content="{description}">', page)
+
+    def test_description_drops_whole_sentences(self):
         def text(first, last):
             facts = build_route_pages.Facts(ends=(first, last), streets=[], centers=[],
                                             rail=[], connections=[], stop_lists=[])
             return build_route_pages.description_text("47", "bus", facts)
 
-        medium = text("A" * 30, "B" * 30)
-        self.assertIn("between", medium)
-        self.assertTrue(medium.endswith("with detours. Free, independent app."))
+        short = text("A", "B")
+        self.assertEqual(short, "Where's the Route 47 bus right now? Track SEPTA Route 47 buses "
+                         "between A and B on a live map. Each bus's next stop, updated every 30 seconds.")
         huge = text("A" * 80, "B" * 80)
         self.assertNotIn("between", huge)
-        for description in (medium, huge):
+        for description in (short, huge):
+            self.assertTrue(description.startswith("Where's the Route"))
             self.assertLessEqual(len(description), build_route_pages.MAX_DESCRIPTION)
             self.assertNotIn("…", description)
 
-    def test_structured_data(self):
+    def test_every_description_fits(self):
         out, _ = self.build()
-        page = (out / "47.html").read_text(encoding="utf-8")
+        for path in out.iterdir():
+            page = path.read_text(encoding="utf-8")
+            description = html.unescape(
+                re.search(r'<meta name="description" content="([^"]*)">', page).group(1))
+            self.assertTrue(description.startswith("Where's the Route"), path.name)
+            self.assertLessEqual(len(description), build_route_pages.MAX_DESCRIPTION, path.name)
+
+    def test_refresh_text_follows_live_config(self):
+        config = Path(tempfile.mkdtemp()) / "live-config.json"
+        for configured, said in ((45, 45), (20, 30), ("60", 30), (True, 30)):
+            config.write_text(json.dumps({"refreshSeconds": configured}), encoding="utf-8")
+            self.assertEqual(build_route_pages.advertised_refresh_secs(config), said)
+        config.write_text("{broken", encoding="utf-8")
+        self.assertEqual(build_route_pages.advertised_refresh_secs(config), 30)
+        self.assertEqual(build_route_pages.advertised_refresh_secs(config.with_name("missing.json")), 30)
+        config.write_text(json.dumps({"refreshSeconds": 45}), encoding="utf-8")
+        page = self.page("47", refresh_secs=build_route_pages.advertised_refresh_secs(config))
+        self.assertIn("updated every 45 seconds while the page is open", page)
+        self.assertNotIn("30 seconds", page)
+
+    def test_shipped_live_config_is_read(self):
+        self.assertEqual(build_route_pages.advertised_refresh_secs(),
+                         max(30, json.loads(build_route_pages.LIVE_CONFIG.read_text())["refreshSeconds"]))
+
+    def test_structured_data(self):
+        page = self.page("47")
         block = re.search(r'<script type="application/ld\+json">(.*?)</script>', page, re.S)
         document = json.loads(block.group(1))
         types = [item["@type"] for item in document["@graph"]]
-        self.assertEqual(types, ["BreadcrumbList", "MobileApplication"])
+        self.assertEqual(types, ["BreadcrumbList", "MobileApplication", "FAQPage"])
         crumbs = document["@graph"][0]["itemListElement"]
         self.assertEqual([c["item"] for c in crumbs], ["https://bus.dydx.org/",
                                                        "https://bus.dydx.org/routes.html",
                                                        "https://bus.dydx.org/route/47"])
+        faq = document["@graph"][2]["mainEntity"]
+        shown = re.findall(r"<details><summary>(.*?)</summary>", page)
+        self.assertEqual([q["name"] for q in faq], [html.unescape(q) for q in shown])
+        self.assertTrue(faq[2]["acceptedAnswer"]["text"].endswith("Route 47 schedule on septa.org."))
+        self.assertNotIn("<", "".join(q["acceptedAnswer"]["text"] for q in faq))
 
-    def test_places_section(self):
-        out, _ = self.build()
+    def test_embedded_live_data(self):
+        out = Path(tempfile.mkdtemp())
+        data_dir = out / "live-data"
+        build_route_pages.build(META, SHAPES, NAMES, out / "route", None, PLACES, STOPS, data_dir)
+        self.assertEqual(sorted(p.stem for p in data_dir.iterdir()),
+                         sorted(p.stem for p in (out / "route").iterdir()))
+        page = (out / "route" / "47.html").read_text(encoding="utf-8")
+        block = re.search(r'<script type="application/json" id="live-data">(.*?)</script>', page, re.S)
+        data = json.loads(block.group(1))
+        self.assertEqual(data, json.loads((data_dir / "47.json").read_text(encoding="utf-8")))
+        self.assertEqual(set(data), {"routes", "vehicleNoun", "directions", "terminals", "stopOrder",
+                                     "stopNames", "lines", "scheduleUrls"})
+        self.assertEqual(data["routes"], ["47"])
+        self.assertEqual(data["directions"], {"47": META["directions"]["47"]})
+        self.assertEqual(data["terminals"], {"47": {"0": "Whitman Plaza", "1": "Godfrey Loop"}})
+        self.assertEqual(data["stopOrder"], {"47": {"0": SOUTH, "1": SOUTH[::-1]}})
+        self.assertEqual(data["stopNames"]["s2"], "5th St & Godfrey Av")
+        self.assertEqual(len(data["lines"]["47"]), 2)
+        self.assertEqual(data["scheduleUrls"], {"47": "https://www.septa.org/schedules/47"})
+
+    def test_embedded_data_cannot_close_its_script(self):
+        stops = json.loads(json.dumps(STOPS))
+        stops["stops"]["s2"][0] = "</script><b>"
+        out = Path(tempfile.mkdtemp())
+        build_route_pages.build(META, SHAPES, NAMES, out, ["47"], PLACES, stops)
         page = (out / "47.html").read_text(encoding="utf-8")
-        self.assertIn('<h2 id="goes">Where Route 47 goes</h2>', page)
-        self.assertIn("<strong>Neighborhoods it stops in:</strong> "
-                      "Olney, Bella Vista, and Lower Moyamensing.", page)
-        self.assertIn("<strong>Near its stops:</strong> "
-                      "Pennsylvania Hospital and Whitman Plaza.", page)
-        self.assertIn("by Abaca Labs, via OpenDataPhilly", page)
-        self.assertIn('Landmarks: © <a href="https://www.openstreetmap.org/copyright">'
-                      'OpenStreetMap contributors</a>.', page)
+        self.assertNotIn("</script><b>", page)
+        block = re.search(r'id="live-data">(.*?)</script>', page, re.S).group(1)
+        self.assertEqual(json.loads(block)["stopNames"]["s2"], "</script><b>")
 
-    def test_towns_only_and_no_landmarks(self):
+    def test_paused_cover(self):
         out, _ = self.build()
-        page = (out / "23.html").read_text(encoding="utf-8")
-        self.assertIn("<strong>Towns it stops in:</strong> Cheltenham Township.", page)
-        self.assertNotIn("Near its stops", page)
-        self.assertNotIn("Abaca Labs", page)
-        self.assertIn("Towns: U.S. Census Bureau.", page)
-        self.assertNotIn("Landmarks: ©", page)
+        for path in out.iterdir():
+            page = path.read_text(encoding="utf-8")
+            covers = re.findall(r'<div class="live-map-paused"([^>]*)>(.*?)</div>', page)
+            self.assertEqual(len(covers), 1, path.name)
+            self.assertIn('aria-hidden="true"', covers[0][0])
+            self.assertEqual(re.sub(r"<[^>]+>", "", covers[0][1]), "Paused")
+            self.assertNotIn("localStorage", page)
+        self.assertNotIn("localStorage", (ROOT / "livepage.js").read_text(encoding="utf-8"))
 
-    def test_no_facts_no_sections(self):
-        out, _ = self.build()
-        page = (out / "T1.html").read_text(encoding="utf-8")
-        for section in ("goes", "connections", "stops"):
-            self.assertNotIn(f'id="{section}"', page)
-        self.assertNotIn("$", page)
+    def test_new_text_never_names_the_agency(self):
+        # Text this layout added; the existing agency mentions (h1, title, footer, schedule) stay.
+        new_text = [
+            build_route_pages.where_answer("47", "bus", 30),
+            build_route_pages.about_text("47", "bus", build_route_pages.derive_facts(
+                "47", build_route_pages.Sources(SHAPES["routes"], STOPS["stops"],
+                                                STOPS["rail_stations"], PLACES["routes"],
+                                                ["47", "23"])), PLACES["routes"]["47"]),
+            (ROOT / "partials" / "live-header.html").read_text(encoding="utf-8"),
+            (ROOT / "partials" / "live-section.html").read_text(encoding="utf-8"),
+            (ROOT / "partials" / "live-footer-nav.html").read_text(encoding="utf-8"),
+            "Free, with no ads, accounts, or tracking. Built for VoiceOver and TalkBack",
+            "Make one link for several routes",
+        ]
+        page = self.page("47")
+        for text in new_text:
+            self.assertNotIn("SEPTA", text)
+        self.assertIn(new_text[-2], page)
+        self.assertIn(new_text[-1], page)
 
     def test_place_names_are_escaped(self):
-        places = {"routes": {"47": {"areas": [], "landmarks": ["A & B <Mall>"]}}}
+        places = {"routes": {"47": {"areas": [{"name": "A & B <Town>", "in_philadelphia": False}],
+                                    "landmarks": ["A & B <Mall>"]}}}
         out = Path(tempfile.mkdtemp())
         build_route_pages.build(META, SHAPES, NAMES, out, ["47"], places, STOPS)
         page = (out / "47.html").read_text(encoding="utf-8")
         self.assertIn("A &amp; B &lt;Mall&gt;", page)
+        self.assertIn("A &amp; B &lt;Town&gt;", page)
         self.assertNotIn("<Mall>", page)
+        self.assertNotIn("<Town>", page)
+
+    def test_credits(self):
+        page = self.page("47")
+        self.assertIn("by Abaca Labs, via OpenDataPhilly", page)
+        self.assertIn('Landmarks: © <a href="https://www.openstreetmap.org/copyright">'
+                      'OpenStreetMap contributors</a>.', page)
+        towns = self.page("23")
+        self.assertNotIn("Abaca Labs", towns)
+        self.assertIn("Towns: U.S. Census Bureau.", towns)
+        self.assertNotIn("Landmarks: ©", towns)
+
+    def test_no_facts_no_details(self):
+        page = self.page("T1")
+        self.assertNotIn("<details id=", page)
+        self.assertIn("<p>Route T1 trolleys are shown live above, with their next stops.</p>", page)
+        self.assertNotIn("$", page)
 
     def test_committed_places_file(self):
         places = build_route_pages._load(str(build_route_pages.PLACES))
@@ -272,18 +408,9 @@ class BuildTest(unittest.TestCase):
                 self.assertIsInstance(area["in_philadelphia"], bool)
 
     def test_names_are_escaped(self):
-        out, _ = self.build()
-        page = (out / "23.html").read_text(encoding="utf-8")
+        page = self.page("23")
         self.assertIn("A &amp; B &lt;Loop&gt;", page)
         self.assertNotIn("<Loop>", page)
-
-    def test_trolley_and_missing_shape(self):
-        out, _ = self.build()
-        page = (out / "T1.html").read_text(encoding="utf-8")
-        self.assertIn("<title>SEPTA Route T1 Trolley Tracker | BusNeighbor</title>", page)
-        self.assertIn("Route T1", page)
-        self.assertNotIn("<svg", page)
-
 
 
 class NameOverridesTest(unittest.TestCase):

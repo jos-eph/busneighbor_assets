@@ -53,7 +53,7 @@ class RealPagesTest(unittest.TestCase):
             text = (out / page).read_text(encoding="utf-8")
             self.assertNotIn("#include", text, page)
             self.assertIn("not affiliated with, endorsed by, or operated by SEPTA", text, page)
-            self.assertEqual(text.count("<footer>"), 1, page)
+            self.assertEqual(text.count("<footer"), 1, page)
 
     def test_footer_links_to_the_link_maker(self):
         out = Path(tempfile.mkdtemp())
@@ -95,6 +95,37 @@ class RealPagesTest(unittest.TestCase):
         for element in ('id="qr-section"', 'id="link-qr"', 'id="qr-print"', 'id="qr-download"',
                         'id="print-sign"', 'id="print-title"', 'id="print-qr"', 'id="print-link"'):
             self.assertIn(element, text)
+
+
+class LivePagesTest(unittest.TestCase):
+    """The shared-link page and the route pages share the live section and the legal lines."""
+
+    def test_go_page_fills_the_live_section(self):
+        out = Path(tempfile.mkdtemp())
+        build_site.build(out)
+        text = (out / "go.html").read_text(encoding="utf-8")
+        self.assertNotIn("$", text)
+        self.assertEqual(text.count('<div class="live-tracked"></div>'), 1)
+        self.assertIn('<h2 id="live-heading">Live now</h2>', text)
+        self.assertIn('<meta name="robots" content="noindex">', text)
+        self.assertIn("import { initGoPage } from '/gopage.js';", text)
+        self.assertIn("utm_source%3Dbusneighbor_share", text)
+        self.assertEqual(text.count('class="live-map-paused"'), 1)
+
+    def test_other_pages_need_no_values(self):
+        for page in build_site.PAGES:
+            if page not in build_site.PAGE_VALUES:
+                text = (build_site.ROOT / page).read_text(encoding="utf-8")
+                self.assertNotIn("live-section.html", text, page)
+
+    def test_legal_lines_match_the_footer(self):
+        def paragraphs(text):
+            return [" ".join(p.split()) for p in re.findall(r"<p>(.*?)</p>", text, re.S)]
+
+        legal = paragraphs((build_site.PARTIALS / "legal.html").read_text(encoding="utf-8"))
+        footer = paragraphs((build_site.PARTIALS / "footer.html").read_text(encoding="utf-8"))
+        self.assertTrue(legal)
+        self.assertEqual(footer[:len(legal)], legal)
 
 
 class DeployCopiesTest(unittest.TestCase):

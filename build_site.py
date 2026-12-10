@@ -11,12 +11,24 @@ build, so the deploy keeps the previous site instead of shipping a broken one.
 
 import argparse
 import re
+import string
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 PARTIALS = ROOT / "partials"
 PAGES = ("index.html", "share.html", "go.html")
+
+# Values a page's shared pieces leave open, by page: the live section's heading, map label,
+# and noun, which route pages fill per route (build_route_pages.py).
+PAGE_VALUES = {
+    "go.html": {
+        "live_heading": "Live now",
+        "map_label": "Map of the link's routes.",
+        "live_plural": "buses",
+        "tracked": '<div class="live-tracked"></div>\n      ',
+    },
+}
 
 INCLUDE = re.compile(r"^([ \t]*)<!-- #include ([A-Za-z0-9_-]+\.html) -->[ \t]*$", re.M)
 LEFTOVER = "#include"
@@ -42,8 +54,10 @@ def expand_includes(text: str, partials: Path = PARTIALS) -> str:
 def build(output_dir: Path, pages=PAGES, source: Path = ROOT, partials: Path = PARTIALS) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     for page in pages:
-        text = (source / page).read_text(encoding="utf-8")
-        (output_dir / page).write_text(expand_includes(text, partials), encoding="utf-8")
+        text = expand_includes((source / page).read_text(encoding="utf-8"), partials)
+        if page in PAGE_VALUES:
+            text = string.Template(text).substitute(PAGE_VALUES[page])
+        (output_dir / page).write_text(text, encoding="utf-8")
 
 
 def main(argv: list[str] | None = None) -> int:

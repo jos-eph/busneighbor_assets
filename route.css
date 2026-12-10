@@ -1,0 +1,856 @@
+/* Route pages and shared-link pages ("Live first"): one column, live buses first, reference
+   material folded away, one app section. */
+
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --surface-muted: #f5f5f3;
+  --text: #1a1a1a;
+  --text-muted: #555555;
+  --border: #e4e4e4;
+  --link: #0645ad;
+  --route-badge: #0a6aa8;
+  --alert-bg: #fdf6e7;
+  --app-bg: #eef4f9;
+  --bus-marker: #c2410c;
+  --stale-text: #8a4b00;
+  /* The shared bus on a tracking link, on the map and in its card. */
+  --tracked: #0645ad;
+  --marker-edge: #ffffff;
+  /* The quiet basemap's background (tools/build_quiet_style.py). */
+  --map-bg: #f1f1ee;
+  /* The cover over a paused map: a gray wash, and a label in the page's strongest contrast. */
+  --pause-wash: rgba(110, 112, 116, 0.45);
+  --pause-label-bg: #1a1a1a;
+  --pause-label-text: #ffffff;
+  --badge-ink: #111111;
+  --radius: 12px;
+  --tap: 44px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121417;
+    --surface-muted: #1b1e22;
+    --text: #ececec;
+    --text-muted: #b4b4b4;
+    --border: #2e3238;
+    --link: #7ab8ff;
+    --alert-bg: #2a2416;
+    --app-bg: #17222d;
+    --bus-marker: #f07a3a;
+    --stale-text: #f0b35a;
+    --tracked: #7ab8ff;
+    --marker-edge: #121417;
+    --map-bg: #1e2125;
+    --pause-wash: rgba(8, 9, 11, 0.6);
+    --pause-label-bg: #ececec;
+    --pause-label-text: #121417;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+a {
+  color: var(--link);
+  text-underline-offset: 0.15em;
+}
+
+:focus-visible {
+  outline: 3px solid var(--link);
+  outline-offset: 2px;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  line-height: 1.2;
+  margin: 0;
+}
+
+/* Components set their own display; hidden always wins. */
+[hidden] {
+  display: none !important;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* One column at every width: header, content, and footer share it. */
+.page {
+  max-width: 680px;
+  min-height: 100vh;
+  margin: 0 auto;
+  background: var(--bg);
+}
+
+.wrap {
+  padding: 0 20px;
+}
+
+.skip-link {
+  position: absolute;
+  left: 8px;
+  top: -100px;
+  z-index: 10;
+  padding: 10px 14px;
+  background: var(--bg);
+  color: var(--link);
+  border-radius: 8px;
+}
+
+.skip-link:focus {
+  top: 8px;
+}
+
+/* Header */
+
+.site-header {
+  border-bottom: 1px solid var(--border);
+}
+
+.header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.wordmark,
+.header-app {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  padding: 4px 0;
+}
+
+.wordmark {
+  color: var(--text);
+  font-weight: 700;
+  font-size: 1.125rem;
+  text-decoration: none;
+}
+
+/* Route title */
+
+main.wrap {
+  padding-top: 24px;
+  padding-bottom: 40px;
+}
+
+/* One line of app promotion under the header: inline text, never a pop-up. */
+.promo-strip {
+  margin: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--app-bg);
+  font-size: 0.9375rem;
+}
+
+.promo-strip .wrap {
+  display: block;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+.route-title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 32px;
+}
+
+.route-badge {
+  flex: none;
+  min-width: 56px;
+  height: 48px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--route-badge);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 1.5rem;
+  white-space: nowrap;
+}
+
+.route-title h1 {
+  font-size: 1.75rem;
+}
+
+.route-sub {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 1.0625rem;
+}
+
+/* Buttons */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--tap);
+  padding: 0 18px;
+  border: 1.5px solid var(--link);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--link);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button-primary {
+  background: var(--link);
+  color: var(--bg);
+}
+
+.text-button {
+  min-height: var(--tap);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  cursor: pointer;
+}
+
+/* Live now */
+
+.live {
+  margin-bottom: 40px;
+}
+
+.live:focus {
+  outline: none;
+}
+
+.live-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.live-head h2 {
+  font-size: 1.625rem;
+}
+
+/* The ticker: when the data arrived and when the next refresh comes, with a bar that fills
+   toward it. Not a live region: it changes every second. */
+.live-ticker {
+  display: grid;
+  gap: 5px;
+  justify-items: start;
+  margin: 2px 0 0;
+  color: var(--text-muted);
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.live-ticker-bar {
+  display: block;
+  width: 100%;
+  max-width: 220px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.live-ticker-bar span {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--link);
+}
+
+.live-ticker[data-tone="aging"],
+.live-ticker[data-tone="failed"] {
+  color: var(--stale-text);
+  font-weight: 600;
+}
+
+/* Paused (window not in front, or idle): a clear label, and no bar. */
+.live-ticker[data-tone="paused"] .live-ticker-text {
+  padding: 2px 10px;
+  border-left: 4px solid var(--stale-text);
+  border-radius: 4px;
+  background: var(--alert-bg);
+  color: var(--text);
+  font-weight: 700;
+}
+
+.live-ticker[data-tone="paused"] .live-ticker-bar {
+  display: none;
+}
+
+.live-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 0 0 16px;
+}
+
+.live-error-text {
+  margin: 0;
+  color: var(--stale-text);
+  font-weight: 600;
+}
+
+.live-alerts {
+  margin-bottom: 16px;
+  padding: 16px;
+  border-radius: var(--radius);
+  background: var(--alert-bg);
+  font-size: 0.9375rem;
+}
+
+.live-alerts-title {
+  font-size: 1rem;
+  margin-bottom: 8px;
+}
+
+.live-alert + .live-alert {
+  margin-top: 10px;
+}
+
+.live-alert p {
+  margin: 0;
+}
+
+.live-alert-header,
+.live-alert-routes {
+  font-weight: 700;
+}
+
+.live-alerts-more {
+  margin-top: 4px;
+}
+
+.live-map-area {
+  position: relative;
+  margin-bottom: 4px;
+}
+
+.live-map {
+  /* A picture: the page scrolls and pinches straight through it. */
+  pointer-events: none;
+  touch-action: auto;
+  aspect-ratio: 350 / 240;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--map-bg);
+}
+
+/* Paused (window not in front, or idle): the map goes gray under a cover that says so. The
+   ticker above says why; the cover is for the eye only (aria-hidden). */
+.live-map-paused {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius);
+  background: var(--pause-wash);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 200ms ease, visibility 200ms;
+}
+
+.live-map-paused-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 22px 10px 18px;
+  border-radius: 999px;
+  background: var(--pause-label-bg);
+  color: var(--pause-label-text);
+  font-size: 1.125rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+}
+
+/* The pause symbol: two bars. */
+.live-map-paused-label::before {
+  content: "";
+  width: 12px;
+  height: 14px;
+  background: linear-gradient(to right, currentColor 0 4px, transparent 4px 8px, currentColor 8px 12px);
+}
+
+.live[data-activity="background"] .live-map-paused,
+.live[data-state="paused"] .live-map-paused {
+  opacity: 1;
+  visibility: visible;
+}
+
+.live[data-activity="background"] .live-map,
+.live[data-state="paused"] .live-map {
+  filter: grayscale(1);
+}
+
+.live-map-credit {
+  position: absolute;
+  z-index: 2;
+  right: 1px;
+  bottom: 1px;
+  margin: 0;
+  padding: 1px 6px;
+  border-top-left-radius: 6px;
+  border-bottom-right-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.live-marker {
+  line-height: 0;
+}
+
+.live-map-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin: 8px 0 12px;
+}
+
+.live-locate-status {
+  margin: 0 0 12px;
+  font-size: 0.9375rem;
+}
+
+/* With nothing to show, the map and its buttons step aside for the message. */
+.live[data-state="no-vehicles"] .live-map-area,
+.live[data-state="no-vehicles"] .live-map-tools,
+.live[data-state="no-vehicles"] .live-locate-status,
+.live[data-state="unavailable"] .live-map-area,
+.live[data-state="unavailable"] .live-map-tools,
+.live[data-state="unavailable"] .live-locate-status {
+  display: none;
+}
+
+.live-route + .live-route {
+  margin-top: 24px;
+}
+
+.live-route-name {
+  font-size: 1.25rem;
+  margin-top: 8px;
+}
+
+.live-direction {
+  margin-top: 20px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  font-size: 1.0625rem;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.live-direction-word {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.live-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.live-row {
+  display: grid;
+  grid-template-columns: 4.5rem 1fr auto;
+  gap: 12px;
+  align-items: baseline;
+  min-height: var(--tap);
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.live-vehicle {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.live-age {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.live-row.is-stale .live-age {
+  color: var(--stale-text);
+  font-weight: 600;
+}
+
+.live-row.is-tracked .live-vehicle {
+  color: var(--tracked);
+}
+
+/* A vehicle number highlights the vehicle on the map. The padding widens the tap target; the
+   negative margin keeps the row's layout. */
+.live-vehicle-button {
+  display: inline-block;
+  margin: -8px -6px;
+  padding: 8px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.live-row.is-tracked .live-vehicle-button {
+  color: var(--tracked);
+}
+
+/* Highlighted: the text color, like the ring around its marker on the map. */
+.live-vehicle-button[aria-pressed="true"] {
+  background: var(--text);
+  color: var(--bg);
+  text-decoration: none;
+}
+
+.live-row.is-tracked .live-vehicle-button[aria-pressed="true"] {
+  color: var(--bg);
+}
+
+.live-shared-tag {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--tracked);
+}
+
+.live-empty,
+.live-message {
+  margin: 10px 0 0;
+  color: var(--text-muted);
+}
+
+/* The shared bus on a tracking link, first in "Live now". */
+
+.live-tracked:empty {
+  display: none;
+}
+
+.live-tracked {
+  margin-bottom: 16px;
+}
+
+.tracked-card {
+  padding: 14px 16px;
+  border: 2px solid var(--tracked);
+  border-radius: var(--radius);
+}
+
+.tracked-card + .tracked-card {
+  margin-top: 10px;
+}
+
+.tracked-card p {
+  margin: 0;
+}
+
+.tracked-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 1.25rem;
+}
+
+.tracked-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--tracked);
+}
+
+.tracked-where {
+  margin-top: 4px !important;
+  font-size: 1.0625rem;
+}
+
+.tracked-meta {
+  color: var(--text-muted);
+}
+
+.tracked-age {
+  white-space: nowrap;
+}
+
+.tracked-card.is-stale .tracked-age {
+  color: var(--stale-text);
+  font-weight: 600;
+}
+
+/* About */
+
+.about {
+  margin-bottom: 40px;
+}
+
+.about h2,
+.questions h2 {
+  font-size: 1.5rem;
+  margin-bottom: 8px;
+}
+
+.about > p {
+  margin: 0 0 12px;
+}
+
+details {
+  border-bottom: 1px solid var(--border);
+}
+
+.about details:first-of-type,
+.questions details:first-of-type {
+  border-top: 1px solid var(--border);
+}
+
+summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 8px 0;
+  cursor: pointer;
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary::before {
+  content: "";
+  flex: none;
+  width: 0;
+  height: 0;
+  border-style: solid;
+  border-width: 6px 0 6px 9px;
+  border-color: transparent transparent transparent currentColor;
+}
+
+details[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.summary-label {
+  font-weight: 700;
+}
+
+.summary-count {
+  color: var(--text-muted);
+}
+
+details > :not(summary) {
+  margin-top: 0;
+}
+
+.stop-list {
+  margin: 0 0 16px;
+  padding-left: 2.25rem;
+}
+
+.stop-list li {
+  padding: 2px 0;
+}
+
+.route-links,
+.details-note,
+.details-text {
+  margin: 0 0 12px;
+}
+
+.route-links {
+  line-height: 2;
+}
+
+.details-note {
+  color: var(--text-muted);
+  font-size: 0.9375rem;
+}
+
+/* App section */
+
+.app-card {
+  margin-bottom: 40px;
+  padding: 20px;
+  border-radius: var(--radius);
+  background: var(--app-bg);
+}
+
+.app-card h2 {
+  font-size: 1.375rem;
+  margin-bottom: 8px;
+}
+
+.app-card p {
+  margin: 0 0 16px;
+}
+
+.app-card .hint {
+  color: var(--text-muted);
+  font-size: 0.9375rem;
+  margin-top: -8px;
+}
+
+.store-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.store-badges a {
+  display: inline-flex;
+  line-height: 0;
+}
+
+.store-badges img {
+  height: 48px;
+  width: auto;
+}
+
+/* Google's badge artwork carries its own clear space; this makes the two badges match. */
+.store-badges .badge-play img {
+  height: 71px;
+  margin: -11.5px -9px;
+}
+
+.app-links {
+  display: grid;
+  gap: 4px;
+}
+
+.app-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+}
+
+/* Questions */
+
+.questions details > p {
+  margin: 0 0 16px;
+}
+
+.questions summary {
+  font-weight: 600;
+}
+
+/* Footer */
+
+.site-footer {
+  padding: 24px 0 40px;
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9375rem;
+}
+
+.footer-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+}
+
+.site-footer p {
+  margin: 0 0 8px;
+}
+
+.site-footer a {
+  color: var(--link);
+}
+
+@media (min-width: 600px) {
+  body {
+    background: var(--surface-muted);
+  }
+
+  .page {
+    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+  }
+
+  .wrap {
+    padding: 0 24px;
+  }
+
+  .live-map {
+    aspect-ratio: auto;
+    height: 340px;
+  }
+}
+
+@media (max-width: 319px) {
+  .store-badges {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

@@ -202,6 +202,16 @@ function el(tag, props = {}, ...children) {
 }
 
 /**
+ * The routes chosen when the share page opens: `preselect`, then a link's own routes when the
+ * page is opened with ?routes= (a route page's "Make one link for several routes"), keeping only
+ * offered ones, each once.
+ */
+export function initialSelection(preselect, search, offered) {
+  const chosen = [...preselect, ...parseRoutes(search).routes].filter((id) => offered.includes(id));
+  return [...new Set(chosen)];
+}
+
+/**
  * `preselect`: routes chosen when the page opens, as on a route's own page.
  * `onLink(link, chosen)`: called after every change, with ('', []) when nothing is chosen.
  */
@@ -276,10 +286,7 @@ export async function initSharePage(root = document, { preselect = [], onLink = 
     status.textContent = 'Loading the route list…';
     try {
       routes = await fetchRoutes();
-      // Start from a link's routes when the page is opened with ?routes=.
-      for (const id of [...preselect, ...parseRoutes(location.search).routes]) {
-        if (routes.includes(id)) selected.add(id);
-      }
+      for (const id of initialSelection(preselect, location.search, routes)) selected.add(id);
       render();
       // Bring the first chosen route into view inside the scrolling list.
       const first = picker.querySelector('input:checked');
@@ -327,22 +334,4 @@ export async function initSharePage(root = document, { preselect = [], onLink = 
   }
 
   await load();
-}
-
-export async function initGoPage(root = document, { loadRoutes = fetchRoutes } = {}) {
-  let offered = null;
-  try {
-    offered = await loadRoutes();
-  } catch (error) {
-    console.error(error);
-  }
-  const { summary, hint, href } = goPageContent(location.search, offered);
-  // textContent only: the ids come from the URL.
-  root.getElementById('go-summary').textContent = summary;
-  const hintNode = root.getElementById('go-hint');
-  hintNode.textContent = hint ?? '';
-  hintNode.hidden = hint === null;
-  const open = root.getElementById('go-open');
-  open.hidden = href === null;
-  if (href !== null) open.href = href;
 }

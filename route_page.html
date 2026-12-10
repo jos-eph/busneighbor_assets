@@ -21,116 +21,61 @@
 $structured_data
   </script>
   <link rel="icon" href="/images/icon-192.png">
-  <link rel="stylesheet" href="/style.css">
-  <link rel="stylesheet" href="/routelink.css">
-  <link rel="stylesheet" href="/routepage.css">
+  <link rel="preconnect" href="https://phl-feed.secant.cc" crossorigin>
+  <link rel="stylesheet" href="/route.css">
 </head>
-<body class="landing route-page">
-  <a class="skip-link" href="#main-content">Skip to main content</a>
+<body>
+  <!-- #include live-header.html -->
 
-  <header class="hero">
-    <div class="wrap hero-grid">
-      <div class="hero-text">
-        <!-- #include brand.html -->
-        <h1><span class="route-badge">$route_id</span> <span class="nowrap">SEPTA Route $route_id</span></h1>
-        <p class="tagline">$name_html</p>
-        <p class="lede">See where every Route $route_id $vehicle is right now, which way it's heading, and
-          where detours send it, on a map with data refreshed every 30 seconds. BusNeighbor is a free
-          app built for riders who are blind or have low vision, and that makes it clearer for
-          everyone.</p>
-        <div class="store-slot">
-          <!-- #include store-badges.html -->
-          <p class="store-note">Free. No ads, no accounts, no tracking.</p>
-        </div>
-        <p class="open-app"><span>Have the app?</span> <a class="button outline-button" href="$go_url">Open Route $route_id in BusNeighbor</a></p>
-      </div>
-      <figure class="route-shape">
-        $shape_svg
-        <figcaption>$caption</figcaption>
-      </figure>
-    </div>
-  </header>
-
-  <main id="main-content">
-    <div class="wrap">
-      <div class="route">
-        <span class="route-chip" aria-hidden="true">$route_id</span>
-
-        $goes_section
-
-        $connections_section
-
-        $stops_section
-
-        <section aria-labelledby="pick">
-          <h2 id="pick">Ride more than one route?</h2>
-          <p>Route $route_id is already chosen. Add the others you ride and get one link that opens
-            BusNeighbor with all of them on the map.</p>
-
-          <form id="route-form">
-            <fieldset class="picker-panel">
-              <legend>Choose routes</legend>
-              <button id="route-clear" class="text-button" type="button" disabled>Clear all</button>
-              <label class="filter-label" for="route-filter">Find a route</label>
-              <input id="route-filter" type="search" inputmode="search" autocomplete="off" spellcheck="false" placeholder="Route number, like 47">
-              <div id="route-picker" class="route-options"></div>
-            </fieldset>
-
-            <p id="route-status" role="status" aria-live="polite">Loading the route list…</p>
-            <button id="route-retry" type="button" hidden>Try again</button>
-          </form>
-
-          <div id="link-result" hidden>
-            <h3>Your link</h3>
-            <label for="link-output">Link</label>
-            <input id="link-output" type="url" readonly>
-            <div class="link-actions">
-              <button id="link-copy" type="button">Copy link</button>
-              <button id="link-share" type="button" hidden>Share</button>
-              <a id="link-open" class="button" href="busneighbor://go">Open in BusNeighbor</a>
-            </div>
-            <p class="hint">“Open in BusNeighbor” works on a phone with the app installed.</p>
-            <p><a id="link-qr-page" href="/share.html">Make a QR code for these routes</a></p>
-          </div>
-
-          <noscript><p>The route picker needs JavaScript.</p></noscript>
-        </section>
-
-        <section aria-labelledby="shows">
-          <h2 id="shows">What BusNeighbor shows for Route $route_id</h2>
-          <ul class="plain-list">
-            <li>Each $vehicle on the map with its direction: $directions.</li>
-            <li>Detours, as a card that lists the streets the $vehicle takes instead, turn by turn.</li>
-            <li>The route's line, drawn under the street names so they stay readable.</li>
-            <li>How old the data is, so a $vehicle that stops reporting looks different from one that's
-              live.</li>
-            <li>Every control works with VoiceOver and TalkBack, and with large text.</li>
-          </ul>
-          <p><a href="/">More about BusNeighbor</a> · <a href="/routes.html">All routes</a></p>
-        </section>
-
-        <section aria-labelledby="questions">
-          <h2 id="questions">Questions about Route $route_id</h2>
-          <h3>Where is the Route $route_id $vehicle right now?</h3>
-          <p>BusNeighbor shows every Route $route_id $vehicle on a map, which way each one is
-            heading, and how old its position is, with data refreshed every 30 seconds. It's free on
-            the App Store and Google Play.</p>
-          <h3>Does BusNeighbor show Route $route_id detours?</h3>
-          <p>Yes. When Route $route_id is detoured, BusNeighbor shows where the $vehicle goes instead,
-            on the map and as a card that lists the streets it takes, turn by turn.</p>
-          <h3>Where can I find the Route $route_id schedule?</h3>
-          <p>BusNeighbor is an independent app and doesn't publish schedules. SEPTA, which runs
-            Route $route_id, posts schedules and fares on its own website:
-            <a href="$schedule_url" rel="noopener external">Route $route_id schedule on septa.org</a>.</p>
-        </section>
+  <main class="wrap">
+    <div class="route-title">
+      <span class="route-badge" aria-hidden="true">$route_id</span>
+      <div>
+        <h1>SEPTA Route $route_id</h1>
+        $subtitle
       </div>
     </div>
+
+    <!-- #include live-section.html -->
+
+    <section class="about" aria-labelledby="about-heading">
+      <h2 id="about-heading">About Route $route_id</h2>
+      <p>$about</p>
+      $details
+    </section>
+
+    <section id="get-app" class="app-card" aria-labelledby="app-heading">
+      <h2 id="app-heading">Track Route $route_id in BusNeighbor</h2>
+      <p>Free, with no ads, accounts, or tracking. Built for VoiceOver and TalkBack, with unlimited
+        bus routes and detours read turn by turn.</p>
+      <div class="store-badges">
+        <a class="badge-apple" href="https://apps.apple.com/app/busneighbor/id6812131455"><img src="/images/app-store-badge.svg" width="144" height="48" alt="Download on the App Store"></a>
+        <a class="badge-play" href="https://play.google.com/store/apps/details?id=org.dydx.busneighbor_flutter&amp;referrer=utm_source%3Dbusneighbor_route"><img src="/images/google-play-badge.png" width="184" height="71" alt="Get it on Google Play"></a>
+      </div>
+      <p class="app-links"><a href="$go_url">Open Route $route_id in the app</a><a href="/share.html?routes=$route_id">Make one link for several routes</a></p>
+    </section>
+
+    <section class="questions" aria-labelledby="questions-heading">
+      <h2 id="questions-heading">Questions</h2>
+      $questions
+    </section>
   </main>
 
-  <!-- #include footer.html -->
+  <footer class="site-footer">
+    <div class="wrap">
+      <!-- #include live-footer-nav.html -->
+      <!-- #include legal.html -->
+      $source_note
+      <p>© 2026 Joseph D. Mirarchi</p>
+    </div>
+  </footer>
+  </div>
+  <script type="application/json" id="live-data">$live_data</script>
   <script type="module">
-    import { initSharePage } from '/routelink.js';
-    initSharePage(document, { preselect: ['$route_id'] });
+    import { initLiveSection, embeddedData } from '/livepage.js';
+    import { openLinkedDisclosure } from '/routepage.js';
+    openLinkedDisclosure(document);
+    initLiveSection(document.getElementById('live'), embeddedData(document));
   </script>
 </body>
 </html>
