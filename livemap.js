@@ -4,7 +4,7 @@
 import {
   abbreviate, splitStyleLayers, decodePolyline, routesExtent, basemapFor, ROUTE_LINE_WIDTH_PX,
   ROUTE_LINE_CASING_PX, markerPointing, markerSvg, mapLabel, youMarkerSvg, distanceToExtentM, extendExtent,
-  YOU_MAX_DISTANCE_M,
+  YOU_MAX_DISTANCE_M, markerOffset,
 } from './livemap_model.js';
 
 const BUNDLE_URL = '/vendor/openlayers/olmap.mjs';
@@ -205,8 +205,7 @@ export async function mountLiveMap(container, { liveList, routes, lines, vehicle
   // A label widens the SVG to the right; keep the dot itself on the position.
   function placeOverlay(overlay, lonLat) {
     const svgNode = overlay.getElement().firstElementChild;
-    const half = Number(svgNode.getAttribute('height')) / 2;
-    overlay.setOffset([half - Number(svgNode.getAttribute('width')) / 2, 0]);
+    overlay.setOffset(markerOffset(Number(svgNode.getAttribute('width')), Number(svgNode.getAttribute('height'))));
     overlay.setPosition(ol.fromLonLat(lonLat));
   }
 

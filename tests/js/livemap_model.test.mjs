@@ -5,6 +5,7 @@ import {
   abbreviate, ABBREVIATIONS, splitStyleLayers, decodePolyline, routesExtent, basemapFor,
   markerPointing, markerSvg, markerHalf, mapLabel, MARKER, youMarkerSvg, distanceToExtentM, extendExtent,
   milesText, YOU_MAX_DISTANCE_M,
+  markerOffset,
 } from '../../livemap_model.js';
 
 const style = (name) => JSON.parse(readFileSync(new URL(`../../map_styles/style.${name}.json`, import.meta.url)));
@@ -137,4 +138,16 @@ test('mapLabel: names the highlighted vehicle and the visitor', () => {
   assert.equal(mapLabel(['23'], 6, 'bus', { selected: '8472' }), 'Map of Route 23 showing 6 buses, with bus 8472 highlighted. The list below has the same information.');
   assert.equal(mapLabel(['23'], 6, 'bus', { selected: '8472', you: true }), 'Map of Route 23 showing 6 buses, with bus 8472 highlighted and your location. The list below has the same information.');
   assert.equal(mapLabel(['23'], 6, 'bus', { you: true }), 'Map of Route 23 showing 6 buses, with your location. The list below has the same information.');
+});
+
+test('markerOffset puts the dot, not the middle of a labeled marker, on the position', () => {
+  // An overlay is centered on its element; the dot sits height / 2 from the element's left edge.
+  const dotX = (width, height) => -width / 2 + markerOffset(width, height)[0] + height / 2;
+  assert.deepEqual(markerOffset(24, 24), [0, 0]);
+  for (const svg of [youMarkerSvg(colors), markerSvg({ pointing: 'up', stale: false, label: '47' }, colors)]) {
+    const width = Number(svg.match(/ width="([\d.]+)"/)[1]);
+    const height = Number(svg.match(/ height="([\d.]+)"/)[1]);
+    assert.ok(width > height, 'a labeled marker is wider than tall');
+    assert.equal(dotX(width, height), 0);
+  }
 });

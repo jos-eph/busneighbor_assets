@@ -204,6 +204,13 @@ export function youMarkerSvg(colors) {
     + `<text x="${x}" y="0" dominant-baseline="central" font-family="system-ui, sans-serif" font-size="${MARKER.labelFontPx}" font-weight="700" fill="${colors.text}" stroke="${colors.background}" stroke-width="${MARKER.labelHaloPx}" paint-order="stroke" stroke-linejoin="round">${YOU_MARKER.label}</text></svg>`;
 }
 
+/**
+ * The offset that puts a marker's dot on its position. Overlays are centered on their element,
+ * and a label widens the SVG to the right of a dot that's `height / 2` from its left edge, so the
+ * element moves right by the difference.
+ */
+export const markerOffset = (width, height) => [width / 2 - height / 2, 0];
+
 /** Meters from [lon, lat] to the nearest point of [minLon, minLat, maxLon, maxLat]; 0 inside. */
 export function distanceToExtentM([lon, lat], [minLon, minLat, maxLon, maxLat]) {
   const nearLon = Math.min(Math.max(lon, minLon), maxLon);
