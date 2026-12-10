@@ -1,0 +1,15 @@
+{
+  "name": "busneighbor-olmap-bundle",
+  "private": true,
+  "type": "module",
+  "description": "Builds the one OpenLayers bundle the live map loads. Exact pins; rebuild with build.sh.",
+  "dependencies": {
+    "ol": "10.11.0",
+    "ol-mapbox-style": "13.11.0",
+    "ol-pmtiles": "2.0.2",
+    "pmtiles": "4.5.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}
