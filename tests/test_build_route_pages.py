@@ -479,5 +479,209 @@ class IndexAndSitemapTest(unittest.TestCase):
         xml = (self.out / "site" / "sitemap.xml").read_text(encoding="utf-8")
         self.assertIn("<loc>https://bus.dydx.org/route/47</loc><lastmod>2026-11-14</lastmod>", xml)
 
+
+class AliasTest(unittest.TestCase):
+    ALIASES = {"v": 1, "routes": {"T1": {"former": ["10"]}, "47": {"former": ["99"]}}}
+
+    def build(self, aliases, names=NAMES):
+        out = Path(tempfile.mkdtemp())
+        routes, src = build_route_pages.build(META, SHAPES, names, out, None, PLACES, STOPS,
+                                              aliases=aliases)
+        return out, routes, src
+
+    def test_aliased_page(self):
+        out, _, _ = self.build(self.ALIASES, {**NAMES, "T1": "13th St to 63rd-Malvern"})
+        page = (out / "T1.html").read_text(encoding="utf-8")
+        title = re.search(r"<title>([^<]*)</title>", page).group(1)
+        self.assertTrue(title.startswith("SEPTA Route T1 (formerly 10) Trolley Tracker: Live Map"))
+        self.assertIn('<p class="route-sub">13th St – 63rd-Malvern · formerly Route 10</p>', page)
+        description = re.search(r'<meta name="description" content="([^"]*)">', page).group(1)
+        self.assertTrue(description.startswith(
+            "Where&#x27;s the Route T1 trolley right now? Formerly Route 10. Track"), description)
+        self.assertIn("<summary>Is Route T1 the old Route 10?</summary><p>Yes. Route T1 used to be "
+                      "Route 10. BusNeighbor uses the name the agency uses now, T1.</p>", page)
+        faq = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', page,
+                                   re.S).group(1).replace("<\\/", "</"))
+        questions = [q["name"] for g in faq["@graph"] if g["@type"] == "FAQPage"
+                     for q in g["mainEntity"]]
+        self.assertIn("Is Route T1 the old Route 10?", questions)
+
+    def test_no_name_still_says_formerly(self):
+        out, _, _ = self.build(self.ALIASES)
+        self.assertIn('<p class="route-sub">Formerly Route 10</p>',
+                      (out / "T1.html").read_text(encoding="utf-8"))
+
+    def test_name_that_already_says_it_gets_no_alias(self):
+        names = {**NAMES, "47": "Whitman Plaza to 5th-Godfrey (Route 99)"}
+        with_alias, _, _ = self.build(self.ALIASES, names)
+        without, _, _ = self.build({}, names)
+        self.assertEqual((with_alias / "47.html").read_bytes(), (without / "47.html").read_bytes())
+
+    def test_routes_without_an_alias_are_unchanged(self):
+        with_alias, _, _ = self.build({"routes": {"T1": {"former": ["10"]}}})
+        without, _, _ = self.build({})
+        for route in ("47", "23", "310"):
+            self.assertEqual((with_alias / f"{route}.html").read_bytes(),
+                             (without / f"{route}.html").read_bytes(), route)
+
+    def test_description_keeps_the_alias_over_the_ends(self):
+        facts = build_route_pages.Facts(ends=("A" * 40, "B" * 40), streets=[], centers=[],
+                                        rail=[], connections=[], stop_lists=[])
+        text = build_route_pages.description_text("T5", "trolley", facts, former="36")
+        self.assertIn("Formerly Route 36.", text)
+        self.assertNotIn("between", text)
+        self.assertLessEqual(len(text), build_route_pages.MAX_DESCRIPTION)
+
+    def test_index_shows_the_former_number(self):
+        out, routes, src = self.build(self.ALIASES)
+        path = out / "routes.html"
+        build_route_pages.build_index(routes, NAMES, src, path)
+        page = path.read_text(encoding="utf-8")
+        self.assertIn('>Route T1</span> <span class="index-former">(formerly 10)</span></a>', page)
+        self.assertEqual(page.count("index-former"), 2)
+
+    def test_shipped_aliases(self):
+        """With the real file, every alias sits early in its title and every description fits."""
+        aliases = json.loads(build_route_pages.ALIASES.read_text(encoding="utf-8"))
+        ids = list(aliases["routes"])
+        meta = {"buses": {"route_list": ids}, "realtime": {"overrides": {}}}
+        names = {r: "Somewhere Long Transit Center to Another Long Transit Center" for r in ids}
+        out = Path(tempfile.mkdtemp())
+        build_route_pages.build(meta, {"routes": {}}, names, out, None, {"routes": {}},
+                                {"stops": {}}, aliases=aliases)
+        for route_id, entry in aliases["routes"].items():
+            self.assertTrue(entry["source"].startswith("https://"), route_id)
+            self.assertNotIn(entry["former"][0], ids, route_id)  # no collision with a current id
+            page = (out / f"{route_id}.html").read_text(encoding="utf-8")
+            title = html.unescape(re.search(r"<title>([^<]*)</title>", page).group(1))
+            alias = f"(formerly {entry['former'][0]})"
+            self.assertIn(alias, title)
+            self.assertLess(title.index(alias) + len(alias), 60, route_id)
+            description = html.unescape(
+                re.search(r'<meta name="description" content="([^"]*)">', page).group(1))
+            self.assertLessEqual(len(description), build_route_pages.MAX_DESCRIPTION, route_id)
+
+
+
+class BreadcrumbTest(unittest.TestCase):
+    def visible(self, page):
+        nav = re.search(r'<nav class="breadcrumbs" aria-label="Breadcrumb">(.*?)</nav>', page, re.S)
+        return [(text, href) for href, text in re.findall(r'<a href="([^"]+)"[^>]*>([^<]+)</a>',
+                                                           nav.group(1))]
+
+    def listed(self, page):
+        data = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', page,
+                                    re.S).group(1).replace("<\\/", "</"))
+        graph = data.get("@graph", [data])
+        crumbs = next(g for g in graph if g["@type"] == "BreadcrumbList")["itemListElement"]
+        return [(c["name"], c["item"].removeprefix(build_route_pages.SITE)) for c in crumbs]
+
+    def test_route_page_matches_structured_data(self):
+        out = Path(tempfile.mkdtemp())
+        build_route_pages.build(META, SHAPES, NAMES, out, ["47"], PLACES, STOPS)
+        page = (out / "47.html").read_text(encoding="utf-8")
+        self.assertEqual(self.visible(page), self.listed(page))
+        self.assertEqual(self.visible(page)[-1], ("Route 47", "/route/47"))
+        self.assertIn('aria-current="page">Route 47</a>', page)
+
+    def test_index_matches_structured_data(self):
+        out = Path(tempfile.mkdtemp())
+        routes, src = build_route_pages.build(META, SHAPES, NAMES, out / "route", None, PLACES,
+                                              STOPS)
+        build_route_pages.build_index(routes, NAMES, src, out / "routes.html")
+        page = (out / "routes.html").read_text(encoding="utf-8")
+        self.assertEqual(self.visible(page), [("BusNeighbor", "/"), ("Routes", "/routes.html")])
+        self.assertEqual(self.visible(page), self.listed(page))
+
+
+class SitemapDatesTest(unittest.TestCase):
+    FIXED = ["https://bus.dydx.org/", "https://bus.dydx.org/support.html"]
+
+    def lastmods(self, dates):
+        xml = build_route_pages.sitemap_xml(self.FIXED, ["47"], "2026-11-23", dates)
+        return dict(re.findall(r"<loc>([^<]+)</loc>(?:<lastmod>([^<]+)</lastmod>)?", xml))
+
+    def test_without_dates_nothing_changes(self):
+        self.assertEqual(build_route_pages.sitemap_xml(self.FIXED, ["47"], "2026-11-23", None),
+                         build_route_pages.sitemap_xml(self.FIXED, ["47"], "2026-11-23"))
+
+    def test_route_pages_take_the_newest(self):
+        got = self.lastmods({"route_page.html": "2026-12-10", "route_facts.py": "2026-11-17"})
+        self.assertEqual(got["https://bus.dydx.org/route/47"], "2026-12-10")
+        self.assertEqual(got["https://bus.dydx.org/routes.html"], "2026-12-10")
+
+    def test_the_feed_date_is_the_floor(self):
+        got = self.lastmods({"route_facts.py": "2026-11-17", "unrelated.py": "2027-01-01"})
+        self.assertEqual(got["https://bus.dydx.org/route/47"], "2026-11-23")
+
+    def test_fixed_pages_get_their_own_dates(self):
+        got = self.lastmods({"index.html": "2026-12-10", "SUPPORT.md": "2026-09-18",
+                             "template.html": "2026-11-14", "style.css": "2026-11-17"})
+        self.assertEqual(got["https://bus.dydx.org/"], "2026-12-10")
+        self.assertEqual(got["https://bus.dydx.org/support.html"], "2026-11-17")
+
+    def test_fixed_page_without_dates_has_none(self):
+        self.assertEqual(self.lastmods({})["https://bus.dydx.org/support.html"], "")
+
+    def test_every_fixed_entry_has_sources(self):
+        for loc in build_route_pages.fixed_sitemap_entries():
+            self.assertIn(loc, build_route_pages.FIXED_PAGE_SOURCES)
+        for group in [build_route_pages.ROUTE_PAGE_SOURCES,
+                      *build_route_pages.FIXED_PAGE_SOURCES.values()]:
+            for path in group:
+                self.assertTrue((ROOT / path).exists(), path)
+
+
+
+class RouteIndexTest(unittest.TestCase):
+    def test_matches_the_pages_and_keeps_finder_false_out(self):
+        aliases = {"routes": {"T1": {"former": ["10"]}, "47": {"former": ["G"], "finder": False}}}
+        out = Path(tempfile.mkdtemp())
+        routes, _ = build_route_pages.build(META, SHAPES, NAMES, out, None, PLACES, STOPS,
+                                            aliases=aliases)
+        index = build_route_pages.route_index(routes, NAMES, aliases)
+        self.assertEqual([e["id"] for e in index], routes)
+        self.assertEqual(sorted(p.stem for p in out.iterdir()), sorted(e["id"] for e in index))
+        by_id = {e["id"]: e for e in index}
+        self.assertEqual(by_id["T1"], {"id": "T1", "name": "Route T1", "former": ["10"]})
+        self.assertEqual(by_id["47"]["former"], [])
+        self.assertEqual(by_id["47"]["name"], "Whitman Plaza to 5th-Godfrey")
+
+    def test_main_writes_it(self):
+        tmp = Path(tempfile.mkdtemp())
+        files = {}
+        for name, document in (("meta", META), ("shapes", SHAPES), ("names", NAMES),
+                               ("stops", STOPS), ("places", PLACES)):
+            files[name] = tmp / f"{name}.json"
+            files[name].write_text(json.dumps(document), encoding="utf-8")
+        argv = [f"--{k}={v}" for k, v in files.items()]
+        argv += [f"--output-dir={tmp / 'route'}", f"--route-index={tmp / 'route-index.json'}"]
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(build_route_pages.main(argv), 0)
+        index = json.loads((tmp / "route-index.json").read_text(encoding="utf-8"))
+        self.assertEqual([e["id"] for e in index], ["47", "23", "T1", "310"])
+        self.assertEqual(index[2]["former"], ["10"])  # from the shipped route_aliases.json
+
+
+
+class StoreLinksTest(unittest.TestCase):
+    def test_route_page_banner_and_tags(self):
+        out = Path(tempfile.mkdtemp())
+        build_route_pages.build(META, SHAPES, NAMES, out, ["47"], PLACES, STOPS)
+        page = (out / "47.html").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r'<meta name="apple-itunes-app" content="([^"]*)">', page),
+                         ["app-id=6812131455, app-argument=https://bus.dydx.org/go?routes=47"])
+        self.assertEqual(set(re.findall(r"utm_source%3D[a-z_]+", page)),
+                         {"utm_source%3Dbusneighbor_route"})
+
+    def test_routes_index_uses_the_site_tag(self):
+        out = Path(tempfile.mkdtemp())
+        routes, src = build_route_pages.build(META, SHAPES, NAMES, out / "route", None, PLACES, STOPS)
+        build_route_pages.build_index(routes, NAMES, src, out / "routes.html")
+        page = (out / "routes.html").read_text(encoding="utf-8")
+        self.assertIn("referrer=utm_source%3Dbusneighbor_site", page)
+        self.assertNotIn("store_tag", page)
+
+
 if __name__ == "__main__":
     unittest.main()

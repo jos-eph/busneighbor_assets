@@ -7,6 +7,7 @@
   <title>BusNeighbor — Live SEPTA Bus &amp; Trolley Tracker for Philadelphia</title>
   <meta name="description" content="A free live map of every SEPTA bus and trolley route in Philadelphia, with detours. Built for blind and low-vision riders, clearer for everyone. No ads.">
   <link rel="canonical" href="https://bus.dydx.org/">
+  <meta name="apple-itunes-app" content="app-id=6812131455">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="BusNeighbor">
   <meta property="og:url" content="https://bus.dydx.org/">
@@ -20,20 +21,41 @@
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
-    "@type": "MobileApplication",
-    "name": "BusNeighbor",
-    "url": "https://bus.dydx.org/",
-    "description": "A free live map of every SEPTA bus and trolley route in Philadelphia, with detours. Built for blind and low-vision riders, clearer for everyone. No ads.",
-    "image": "https://bus.dydx.org/images/icon-192.png",
-    "applicationCategory": "TravelApplication",
-    "operatingSystem": "iOS, Android",
-    "isAccessibleForFree": true,
-    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-    "sameAs": [
-      "https://apps.apple.com/app/busneighbor/id6812131455",
-      "https://play.google.com/store/apps/details?id=org.dydx.busneighbor_flutter"
-    ],
-    "author": { "@type": "Person", "name": "Joseph D. Mirarchi" }
+    "@graph": [
+      {
+        "@type": "MobileApplication",
+        "name": "BusNeighbor",
+        "url": "https://bus.dydx.org/",
+        "description": "A free live map of every SEPTA bus and trolley route in Philadelphia, with detours. Built for blind and low-vision riders, clearer for everyone. No ads.",
+        "image": "https://bus.dydx.org/images/icon-192.png",
+        "applicationCategory": "TravelApplication",
+        "operatingSystem": "iOS, Android",
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "downloadUrl": [
+          "https://apps.apple.com/app/busneighbor/id6812131455",
+          "https://play.google.com/store/apps/details?id=org.dydx.busneighbor_flutter"
+        ],
+        "sameAs": [
+          "https://apps.apple.com/app/busneighbor/id6812131455",
+          "https://play.google.com/store/apps/details?id=org.dydx.busneighbor_flutter"
+        ],
+        "author": {
+          "@type": "Person",
+          "name": "Joseph D. Mirarchi"
+        }
+      },
+      {
+        "@type": "WebSite",
+        "name": "BusNeighbor",
+        "alternateName": "Bus Neighbor",
+        "url": "https://bus.dydx.org/"
+      }
+    ]
   }
   </script>
   <link rel="icon" href="images/icon-192.png">
@@ -51,6 +73,14 @@
         <p class="lede">BusNeighbor shows where Philadelphia's SEPTA buses and trolleys are right now, where
           detours send them, and the line each route follows, on a map with data refreshed every 30
           seconds. Pick the routes you ride and keep them in view.</p>
+        <form class="route-finder" data-route-finder action="/routes.html" method="get" role="search">
+          <label for="home-route">See a route's buses live</label>
+          <div class="route-finder-row">
+            <input id="home-route" name="route" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
+            <button type="submit">Show live buses</button>
+          </div>
+          <p class="route-finder-status" role="status"></p>
+        </form>
         <div class="store-slot">
           <!-- #include store-badges.html -->
           <p class="store-note">Free. Philadelphia region only. Works on foldable phones, folded or open.</p>
@@ -70,8 +100,9 @@
         <section aria-labelledby="routes">
           <h2 id="routes">Track SEPTA buses and trolleys in real time</h2>
           <p>BusNeighbor covers every SEPTA route that reports live positions, in Philadelphia and
-            the surrounding counties: buses, the T1 through T5 trolleys, the G1 on Girard Avenue, the D1
-            and D2 in Delaware County, and the M1 to Norristown.</p>
+            the surrounding counties: buses, the T1 through T5 trolleys (formerly Routes 10, 34,
+            13, 11, and 36), the G1 on Girard Avenue, the D1 and D2 in Delaware County, and the M1
+            to Norristown.</p>
           <p>Pick the routes you ride, like the 17, 23, or 47, and BusNeighbor shows where each
             vehicle is, which way it's going, and how old the data is.</p>
 
@@ -268,5 +299,9 @@
   </main>
 
   <!-- #include footer.html -->
+  <script type="module">
+    import { initFinders } from '/routefind.js';
+    initFinders(document);
+  </script>
 </body>
 </html>

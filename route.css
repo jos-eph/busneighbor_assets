@@ -158,7 +158,7 @@ h4 {
 /* Route title */
 
 main.wrap {
-  padding-top: 24px;
+  padding-top: 12px;
   padding-bottom: 40px;
 }
 
@@ -174,6 +174,35 @@ main.wrap {
   display: block;
   padding-top: 8px;
   padding-bottom: 8px;
+}
+
+/* The separators are decoration; the list already says where each step is. */
+.breadcrumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  color: var(--text-muted);
+  font-size: 0.9375rem;
+}
+
+.breadcrumbs li + li::before {
+  content: "›";
+  content: "›" / "";
+  margin: 0 0.45em;
+}
+
+.breadcrumbs a {
+  display: inline-block;
+  min-height: 24px;
+  line-height: 24px;
+  color: var(--link);
+}
+
+.breadcrumbs a[aria-current="page"] {
+  color: var(--text-muted);
+  text-decoration: none;
 }
 
 .route-title {
@@ -844,4 +873,27 @@ details > :not(summary) {
     transition: none !important;
     animation: none !important;
   }
+}
+
+/* Share buttons and what they say */
+.live-share-status {
+  margin: 0 0 8px;
+  font-size: 0.9375rem;
+}
+
+.live-share-status:empty {
+  margin: 0;
+}
+
+.live-share-field {
+  width: 100%;
+  max-width: 28rem;
+  min-height: var(--tap);
+  margin-top: 4px;
+  padding: 0 10px;
+  border: 2px solid var(--text-muted);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
 }

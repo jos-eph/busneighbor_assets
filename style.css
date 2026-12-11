@@ -509,3 +509,61 @@ body.landing {
     animation: none !important;
   }
 }
+
+/* Route finder (homepage, routes list, 404) */
+.landing .route-finder {
+  margin: 1.25rem 0 0;
+  max-width: 30rem;
+}
+
+.landing .route-finder label {
+  display: block;
+  margin-bottom: 0.35rem;
+  font-weight: 700;
+}
+
+.landing .route-finder-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.landing .route-finder input {
+  flex: 1 1 8rem;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 0.75rem;
+  border: 2px solid var(--muted);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.landing .route-finder button {
+  flex: none;
+  min-height: 44px;
+  padding: 0 1rem;
+  border: 2px solid var(--chip-bg);
+  border-radius: 8px;
+  background: var(--chip-bg);
+  color: var(--chip-fg);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.landing .route-finder input:focus-visible,
+.landing .route-finder button:focus-visible {
+  outline: 3px solid var(--link);
+  outline-offset: 2px;
+}
+
+.landing .route-finder-status {
+  margin: 0.35rem 0 0;
+  min-height: 1.6em;
+}
+
+.landing .route-finder-status:empty {
+  min-height: 0;
+}

@@ -189,3 +189,36 @@
   color: var(--muted);
   font-size: 0.95rem;
 }
+
+.route-page .index-former {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.route-page .breadcrumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.route-page .breadcrumbs li + li::before {
+  content: "›";
+  content: "›" / "";
+  margin: 0 0.45em;
+}
+
+.route-page .breadcrumbs a {
+  display: inline-block;
+  min-height: 24px;
+  line-height: 24px;
+  color: var(--link);
+}
+
+.route-page .breadcrumbs a[aria-current="page"] {
+  color: var(--muted);
+  text-decoration: none;
+}

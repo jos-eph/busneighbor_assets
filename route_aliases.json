@@ -1,0 +1,98 @@
+{
+  "v": 1,
+  "about": "The numbers SEPTA's renamed routes used to have, for the route pages and the route finder. Each row names the article that states the change, which took effect in February 2025. finder false keeps a former letter out of the route finder because SEPTA now uses it for a rail line (G, L).",
+  "routes": {
+    "T1": {
+      "former": [
+        "10"
+      ],
+      "source": "https://www.phillymag.com/news/2025/02/20/new-septa-bus-route-numbers-train-letters/"
+    },
+    "T2": {
+      "former": [
+        "34"
+      ],
+      "source": "https://www.phillymag.com/news/2025/02/20/new-septa-bus-route-numbers-train-letters/"
+    },
+    "T3": {
+      "former": [
+        "13"
+      ],
+      "source": "https://www.phillymag.com/news/2025/02/20/new-septa-bus-route-numbers-train-letters/"
+    },
+    "T4": {
+      "former": [
+        "11"
+      ],
+      "source": "https://www.phillymag.com/news/2025/02/20/new-septa-bus-route-numbers-train-letters/"
+    },
+    "T5": {
+      "former": [
+        "36"
+      ],
+      "source": "https://www.phillymag.com/news/2025/02/20/new-septa-bus-route-numbers-train-letters/"
+    },
+    "G1": {
+      "former": [
+        "15"
+      ],
+      "source": "https://www.phillymag.com/news/2025/02/20/new-septa-bus-route-numbers-train-letters/"
+    },
+    "D1": {
+      "former": [
+        "101"
+      ],
+      "source": "https://www.phillymag.com/news/2025/02/20/new-septa-bus-route-numbers-train-letters/"
+    },
+    "D2": {
+      "former": [
+        "102"
+      ],
+      "source": "https://www.phillymag.com/news/2025/02/20/new-septa-bus-route-numbers-train-letters/"
+    },
+    "M1": {
+      "former": [
+        "100"
+      ],
+      "source": "https://www.phillymag.com/news/2025/02/20/new-septa-bus-route-numbers-train-letters/"
+    },
+    "41": {
+      "former": [
+        "J"
+      ],
+      "source": "https://www.audacy.com/kywnewsradio/news/local/septa-bus-routes-name-change-letters-to-numbers"
+    },
+    "51": {
+      "former": [
+        "L"
+      ],
+      "source": "https://www.audacy.com/kywnewsradio/news/local/septa-bus-routes-name-change-letters-to-numbers",
+      "finder": false
+    },
+    "63": {
+      "former": [
+        "G"
+      ],
+      "source": "https://www.audacy.com/kywnewsradio/news/local/septa-bus-routes-name-change-letters-to-numbers",
+      "finder": false
+    },
+    "71": {
+      "former": [
+        "H"
+      ],
+      "source": "https://www.audacy.com/kywnewsradio/news/local/septa-bus-routes-name-change-letters-to-numbers"
+    },
+    "81": {
+      "former": [
+        "XH"
+      ],
+      "source": "https://www.audacy.com/kywnewsradio/news/local/septa-bus-routes-name-change-letters-to-numbers"
+    },
+    "82": {
+      "former": [
+        "R"
+      ],
+      "source": "https://www.audacy.com/kywnewsradio/news/local/septa-bus-routes-name-change-letters-to-numbers"
+    }
+  }
+}

@@ -4,9 +4,10 @@
       <h2 id="live-heading">$live_heading</h2>
       <p class="live-ticker" data-tone="normal"><span class="live-ticker-text">Loading…</span><span class="live-ticker-bar" aria-hidden="true"><span></span></span></p>
     </div>
-    <button type="button" class="button live-refresh">Refresh</button>
+    $share_page<button type="button" class="button live-refresh">Refresh</button>
     <button type="button" class="button live-resume" hidden>Resume</button>
   </div>
+  <p class="live-share-status for-page" role="status"></p>
   <p class="live-announce visually-hidden" role="status"></p>
   <div class="live-error" hidden><p class="live-error-text"></p><button type="button" class="text-button live-retry">Try again</button></div>
   $tracked<div class="live-alerts" hidden></div>
@@ -17,9 +18,10 @@
   </div>
   <div class="live-map-tools">
     <button type="button" class="button live-locate" hidden>Show me</button>
-    <button type="button" class="text-button live-map-toggle" aria-controls="live-map-area" aria-expanded="false" hidden>Hide map</button>
+    $share_bus<button type="button" class="text-button live-map-toggle" aria-controls="live-map-area" aria-expanded="false" hidden>Hide map</button>
   </div>
   <p class="live-locate-status" hidden></p>
+  <p class="live-share-status for-bus" role="status"></p>
   <p id="live-select-hint" class="visually-hidden">Highlights it on the map.</p>
   <div class="live-body"></div>
   <noscript><p class="live-message">Live $live_plural need JavaScript.</p></noscript>

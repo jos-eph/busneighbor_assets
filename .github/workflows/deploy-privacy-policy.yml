@@ -18,6 +18,14 @@ on:
       - 'go.html'
       - 'routelink.js'
       - 'routeqr.js'
+      - 'routefind.js'
+      - 'share.js'
+      - 'tools/build_og_cards.py'
+      - 'tools/content_dates.py'
+      - 'requirements-site.txt'
+      - 'indexnow.txt'
+      - 'tools/indexnow_submit.py'
+      - '404.html'
       - 'vendor/**'
       - 'routelink.css'
       - 'routepage.css'
@@ -26,6 +34,8 @@ on:
       - 'build_route_pages.py'
       - 'route_facts.py'
       - 'route_places.json'
+      - 'route_aliases.json'
+      - 'route_name_overrides.json'
       - 'build_site.py'
       - 'partials/**'
       - 'route.css'
@@ -68,6 +78,9 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7.0.1
+        with:
+          # The whole history, so the sitemap can date each page by its sources.
+          fetch-depth: 0
 
       # live-config.json sets how often every route page and shared link
       # refreshes. A mistake in it fails the build here, before anything is
@@ -75,6 +88,13 @@ jobs:
       - name: Check the live settings
         run: |
           node --input-type=module -e "import { parseLiveSettings } from './livesettings.js'; import { readFileSync } from 'node:fs'; const { problems } = parseLiveSettings(JSON.parse(readFileSync('live-config.json', 'utf8'))); if (problems.length) { console.error(problems.join('\n')); process.exit(1); } console.log('live-config.json OK');"
+
+      # What search engines were last told, to send IndexNow only the pages that
+      # change. A failed fetch leaves an empty file, which sends nothing.
+      - name: Save the live sitemap
+        run: |
+          curl -fsSL --retry 2 -o /tmp/live-sitemap.xml https://bus.dydx.org/sitemap.xml \
+            || : > /tmp/live-sitemap.xml
 
       - name: Install Pandoc
         run: sudo apt-get update && sudo apt-get install -y pandoc
@@ -99,15 +119,15 @@ jobs:
             --variable description="Get help with BusNeighbor, the free live SEPTA bus and trolley tracker for Philadelphia. Email bus@dydx.org with questions or problems." \
             --output=_site/support.html
           cp style.css robots.txt sitemap.xml _site/
-          # Bing Webmaster Tools site verification.
-          cp BingSiteAuth.xml _site/
-          cp routelink.js routeqr.js routelink.css routepage.css _site/
+          # Bing Webmaster Tools site verification, and the IndexNow key.
+          cp BingSiteAuth.xml indexnow.txt _site/
+          cp routelink.js routeqr.js routelink.css routepage.css routefind.js share.js _site/
           # Route pages and shared links: the live list, its map, and the settings they read.
           cp route.css gtfsrt.js livesettings.js livelist.js livelocate.js livemap_model.js livemap.js livepage.js routepage.js gopage.js live-config.json map_fonts.css _site/
           cp -r map_styles fonts _site/
           # The QR encoder routeqr.js imports.
           cp -r vendor _site/
-          # index, share, and go, with the shared pieces in partials/ filled in.
+          # index, share, go, and 404, with the shared pieces in partials/ filled in.
           python3 build_site.py --output-dir _site
           cp -r images _site/
           # Lets the iOS and Android apps open bus.dydx.org/go links.
@@ -125,20 +145,37 @@ jobs:
             https://github.com/jos-eph/busneighbor_assets/releases/download/current/septameta.json
           python3 -c "import json; assert json.load(open('_site/septameta.json'))['buses']['route_list']"
 
-      # One page per route at /route/<id>, the index at /routes.html, and the
-      # sitemap (replacing the copy of the fixed entries above).
-      - name: Build the route pages
+      - name: Download the route data
         run: |
           mkdir -p /tmp/route-data
           for f in septashapes.json route_names.json route_stops.json; do
             curl -fsSL --retry 3 -o "/tmp/route-data/${f}" \
               "https://github.com/jos-eph/busneighbor_assets/releases/download/current/${f}"
           done
+
+      # Each route's link-preview card. Pages whose card is missing keep the
+      # generic image, so a failure here never stops the deploy.
+      - name: Draw the link-preview cards
+        continue-on-error: true
+        run: |
+          python3 -m venv /tmp/cards-venv
+          /tmp/cards-venv/bin/pip install --require-hashes -r requirements-site.txt
+          /tmp/cards-venv/bin/python tools/build_og_cards.py --meta _site/septameta.json \
+            --shapes /tmp/route-data/septashapes.json --names /tmp/route-data/route_names.json \
+            --output-dir _site/og/route
+
+      # One page per route at /route/<id>, the index at /routes.html, and the
+      # sitemap (replacing the copy of the fixed entries above).
+      - name: Build the route pages
+        run: |
+          python3 tools/content_dates.py > /tmp/route-data/content_dates.json
           python3 build_route_pages.py --meta _site/septameta.json \
             --shapes /tmp/route-data/septashapes.json --names /tmp/route-data/route_names.json \
             --stops /tmp/route-data/route_stops.json \
             --output-dir _site/route --live-data-dir _site/live-data \
-            --index _site/routes.html --sitemap _site/sitemap.xml
+            --index _site/routes.html --sitemap _site/sitemap.xml \
+            --route-index _site/route-index.json --og-cards-dir _site/og/route \
+            --content-dates /tmp/route-data/content_dates.json
 
       # The live map's tiles, from the lovmaps release. A download that doesn't
       # match its published SHA-256 fails the build and leaves the previous
@@ -151,6 +188,19 @@ jobs:
           curl -fsSL --retry 3 -o /tmp/tiles/philly.pmtiles.sha256 "$tiles.sha256"
           echo "$(cut -d' ' -f1 /tmp/tiles/philly.pmtiles.sha256)  /tmp/tiles/philly.pmtiles" | sha256sum --check --strict
           mv /tmp/tiles/philly.pmtiles _site/tiles/philly.pmtiles
+
+      - name: List the pages that changed
+        run: |
+          mkdir -p /tmp/indexnow
+          python3 tools/indexnow_submit.py --old /tmp/live-sitemap.xml --new _site/sitemap.xml \
+            --output /tmp/indexnow/urls.txt
+
+      - name: Keep the list for IndexNow
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: indexnow-urls
+          path: /tmp/indexnow/urls.txt
+          retention-days: 3
 
       - name: Upload Pages Artifact
         uses: actions/upload-pages-artifact@v5
@@ -168,3 +218,26 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
+
+  # Tells Bing (and the search engines IndexNow feeds) which pages changed, once
+  # they're live. Sends only the site's own URLs. Its failure never fails the
+  # deploy; search engines still read the sitemap.
+  indexnow:
+    needs: deploy
+    if: github.ref == 'refs/heads/main' && github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Fetch the list
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: indexnow-urls
+          path: /tmp/indexnow
+
+      - name: Send it
+        run: python3 tools/indexnow_submit.py --submit /tmp/indexnow/urls.txt
