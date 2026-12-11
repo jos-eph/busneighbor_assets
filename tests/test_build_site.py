@@ -193,6 +193,14 @@ class DeployCopiesTest(unittest.TestCase):
                 name = match.group(1) or match.group(2)
                 self.assertIn(name, names, f"{page} uses /{name}, which the deploy doesn't copy")
 
+    def test_cards_get_a_python_their_wheels_are_pinned_for(self):
+        workflow = self.WORKFLOW.read_text(encoding="utf-8")
+        version = re.search(r"python-version: '3\.(\d+)'", workflow)
+        self.assertIsNotNone(version, "the deploy must pin Python for the card step")
+        pins = (build_site.ROOT / "requirements-site.txt").read_text(encoding="utf-8")
+        self.assertIn(f"CPython 3.{version.group(1)}", pins)
+        self.assertLess(workflow.index("python-version:"), workflow.index("name: Draw the link-preview cards"))
+
     def test_files_a_script_imports_are_copied(self):
         names, folders = self.copied()
         for script in sorted(n for n in names if n.endswith(".js")):
