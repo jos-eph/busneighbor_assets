@@ -70,6 +70,9 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7.0.1
+        with:
+          # The whole history, so the sitemap can date each page by its sources.
+          fetch-depth: 0
 
       # live-config.json sets how often every route page and shared link
       # refreshes. A mistake in it fails the build here, before anything is
@@ -132,6 +135,7 @@ jobs:
       - name: Build the route pages
         run: |
           mkdir -p /tmp/route-data
+          python3 tools/content_dates.py > /tmp/route-data/content_dates.json
           for f in septashapes.json route_names.json route_stops.json; do
             curl -fsSL --retry 3 -o "/tmp/route-data/${f}" \
               "https://github.com/jos-eph/busneighbor_assets/releases/download/current/${f}"
@@ -140,7 +144,8 @@ jobs:
             --shapes /tmp/route-data/septashapes.json --names /tmp/route-data/route_names.json \
             --stops /tmp/route-data/route_stops.json \
             --output-dir _site/route --live-data-dir _site/live-data \
-            --index _site/routes.html --sitemap _site/sitemap.xml
+            --index _site/routes.html --sitemap _site/sitemap.xml \
+            --content-dates /tmp/route-data/content_dates.json
 
       # The live map's tiles, from the lovmaps release. A download that doesn't
       # match its published SHA-256 fails the build and leaves the previous

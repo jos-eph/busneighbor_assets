@@ -74,6 +74,22 @@ ROUTE_ID = re.compile(r"^[A-Za-z0-9_-]{1,16}$")
 
 TROLLEYS = frozenset({"T1", "T2", "T3", "T4", "T5", "G1", "D1", "D2"})
 
+# What each page is made from, for the sitemap's dates (--content-dates; tools/content_dates.py
+# reads these). Paths are relative to the repository; a folder stands for everything in it.
+ROUTE_PAGE_SOURCES = (
+    "route_page.html", "routes_page.html", "build_route_pages.py", "route_facts.py",
+    "route_aliases.json", "route_name_overrides.json", "route_places.json", "partials",
+    "route.css", "routepage.css", "gtfsrt.js", "livesettings.js", "livelist.js", "livelocate.js",
+    "livemap_model.js", "livemap.js", "livepage.js", "routepage.js", "live-config.json",
+)
+FIXED_PAGE_SOURCES = {
+    f"{SITE}/": ("index.html", "partials", "style.css"),
+    f"{SITE}/support.html": ("SUPPORT.md", "template.html", "style.css"),
+    f"{SITE}/bn_privacy.html": ("PRIVACY_POLICY.md", "template.html", "style.css"),
+    f"{SITE}/share.html": ("share.html", "partials", "style.css", "routelink.js", "routeqr.js",
+                           "routelink.css"),
+}
+
 
 def offered_routes(meta: dict) -> list[str]:
     hidden = set(meta.get("realtime", {}).get("overrides", {}).get("no_vehicle_positions", []))
@@ -508,15 +524,28 @@ def build_index(routes: list[str], names: dict, src: Sources, path: Path) -> Non
     path.write_text(page, encoding="utf-8")
 
 
-def sitemap_xml(fixed: list[str], routes: list[str], lastmod: str) -> str:
+def newest_date(sources, dates: dict, floor: str = "") -> str:
+    """The newest of floor and the dates of the sources that have one; "" when none do."""
+    return max([floor] + [dates[p] for p in sources if dates.get(p)])
+
+
+def sitemap_xml(fixed: list[str], routes: list[str], lastmod: str,
+                dates: dict | None = None) -> str:
     """The fixed pages, then the index and every route page, stamped with the feed's date.
 
     The feed date, not the build date: the daily deploy would otherwise mark
-    every page changed every day.
+    every page changed every day. With dates (source path -> YYYY-MM-DD, from
+    git), a route page's date is the newer of the feed's and its sources'
+    last change, and each fixed page gets its own sources' date.
     """
-    stamp = f"<lastmod>{xml_escape(lastmod)}</lastmod>" if lastmod else ""
-    lines = [f"  <url><loc>{xml_escape(loc)}</loc></url>" for loc in fixed]
-    lines += [f"  <url><loc>{xml_escape(loc)}</loc>{stamp}</url>"
+    def stamp(day: str) -> str:
+        return f"<lastmod>{xml_escape(day)}</lastmod>" if day else ""
+
+    route_day = lastmod if dates is None else newest_date(ROUTE_PAGE_SOURCES, dates, lastmod)
+    lines = [f"  <url><loc>{xml_escape(loc)}</loc>"
+             f"{'' if dates is None else stamp(newest_date(FIXED_PAGE_SOURCES.get(loc, ()), dates))}"
+             f"</url>" for loc in fixed]
+    lines += [f"  <url><loc>{xml_escape(loc)}</loc>{stamp(route_day)}</url>"
               for loc in [INDEX_URL] + [f"{SITE}/route/{r}" for r in routes]]
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
@@ -563,6 +592,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--routes", help="comma-separated subset to build")
     parser.add_argument("--index", help="also write the index of route pages here")
     parser.add_argument("--sitemap", help="also write the sitemap here")
+    parser.add_argument("--content-dates",
+                        help="JSON of source path -> YYYY-MM-DD last changed, for the sitemap")
     args = parser.parse_args(argv)
     only = [r.strip() for r in args.routes.split(",")] if args.routes else None
     shapes = _load(args.shapes)
@@ -576,7 +607,8 @@ def main(argv: list[str] | None = None) -> int:
         build_index(written, names, src, Path(args.index))
         print(f"wrote {args.index}")
     if args.sitemap:
-        xml = sitemap_xml(fixed_sitemap_entries(), written, shapes.get("generated", "")[:10])
+        dates = _load(args.content_dates) if args.content_dates else None
+        xml = sitemap_xml(fixed_sitemap_entries(), written, shapes.get("generated", "")[:10], dates)
         Path(args.sitemap).write_text(xml, encoding="utf-8")
         print(f"wrote {args.sitemap}")
     return 0

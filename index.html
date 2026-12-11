@@ -20,20 +20,37 @@
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
-    "@type": "MobileApplication",
-    "name": "BusNeighbor",
-    "url": "https://bus.dydx.org/",
-    "description": "A free live map of every SEPTA bus and trolley route in Philadelphia, with detours. Built for blind and low-vision riders, clearer for everyone. No ads.",
-    "image": "https://bus.dydx.org/images/icon-192.png",
-    "applicationCategory": "TravelApplication",
-    "operatingSystem": "iOS, Android",
-    "isAccessibleForFree": true,
-    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-    "sameAs": [
-      "https://apps.apple.com/app/busneighbor/id6812131455",
-      "https://play.google.com/store/apps/details?id=org.dydx.busneighbor_flutter"
-    ],
-    "author": { "@type": "Person", "name": "Joseph D. Mirarchi" }
+    "@graph": [
+      {
+        "@type": "MobileApplication",
+        "name": "BusNeighbor",
+        "url": "https://bus.dydx.org/",
+        "description": "A free live map of every SEPTA bus and trolley route in Philadelphia, with detours. Built for blind and low-vision riders, clearer for everyone. No ads.",
+        "image": "https://bus.dydx.org/images/icon-192.png",
+        "applicationCategory": "TravelApplication",
+        "operatingSystem": "iOS, Android",
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "sameAs": [
+          "https://apps.apple.com/app/busneighbor/id6812131455",
+          "https://play.google.com/store/apps/details?id=org.dydx.busneighbor_flutter"
+        ],
+        "author": {
+          "@type": "Person",
+          "name": "Joseph D. Mirarchi"
+        }
+      },
+      {
+        "@type": "WebSite",
+        "name": "BusNeighbor",
+        "alternateName": "Bus Neighbor",
+        "url": "https://bus.dydx.org/"
+      }
+    ]
   }
   </script>
   <link rel="icon" href="images/icon-192.png">

@@ -562,5 +562,75 @@ class AliasTest(unittest.TestCase):
             self.assertLessEqual(len(description), build_route_pages.MAX_DESCRIPTION, route_id)
 
 
+
+class BreadcrumbTest(unittest.TestCase):
+    def visible(self, page):
+        nav = re.search(r'<nav class="breadcrumbs" aria-label="Breadcrumb">(.*?)</nav>', page, re.S)
+        return [(text, href) for href, text in re.findall(r'<a href="([^"]+)"[^>]*>([^<]+)</a>',
+                                                           nav.group(1))]
+
+    def listed(self, page):
+        data = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', page,
+                                    re.S).group(1).replace("<\\/", "</"))
+        graph = data.get("@graph", [data])
+        crumbs = next(g for g in graph if g["@type"] == "BreadcrumbList")["itemListElement"]
+        return [(c["name"], c["item"].removeprefix(build_route_pages.SITE)) for c in crumbs]
+
+    def test_route_page_matches_structured_data(self):
+        out = Path(tempfile.mkdtemp())
+        build_route_pages.build(META, SHAPES, NAMES, out, ["47"], PLACES, STOPS)
+        page = (out / "47.html").read_text(encoding="utf-8")
+        self.assertEqual(self.visible(page), self.listed(page))
+        self.assertEqual(self.visible(page)[-1], ("Route 47", "/route/47"))
+        self.assertIn('aria-current="page">Route 47</a>', page)
+
+    def test_index_matches_structured_data(self):
+        out = Path(tempfile.mkdtemp())
+        routes, src = build_route_pages.build(META, SHAPES, NAMES, out / "route", None, PLACES,
+                                              STOPS)
+        build_route_pages.build_index(routes, NAMES, src, out / "routes.html")
+        page = (out / "routes.html").read_text(encoding="utf-8")
+        self.assertEqual(self.visible(page), [("BusNeighbor", "/"), ("Routes", "/routes.html")])
+        self.assertEqual(self.visible(page), self.listed(page))
+
+
+class SitemapDatesTest(unittest.TestCase):
+    FIXED = ["https://bus.dydx.org/", "https://bus.dydx.org/support.html"]
+
+    def lastmods(self, dates):
+        xml = build_route_pages.sitemap_xml(self.FIXED, ["47"], "2026-11-23", dates)
+        return dict(re.findall(r"<loc>([^<]+)</loc>(?:<lastmod>([^<]+)</lastmod>)?", xml))
+
+    def test_without_dates_nothing_changes(self):
+        self.assertEqual(build_route_pages.sitemap_xml(self.FIXED, ["47"], "2026-11-23", None),
+                         build_route_pages.sitemap_xml(self.FIXED, ["47"], "2026-11-23"))
+
+    def test_route_pages_take_the_newest(self):
+        got = self.lastmods({"route_page.html": "2026-12-10", "route_facts.py": "2026-11-17"})
+        self.assertEqual(got["https://bus.dydx.org/route/47"], "2026-12-10")
+        self.assertEqual(got["https://bus.dydx.org/routes.html"], "2026-12-10")
+
+    def test_the_feed_date_is_the_floor(self):
+        got = self.lastmods({"route_facts.py": "2026-11-17", "unrelated.py": "2027-01-01"})
+        self.assertEqual(got["https://bus.dydx.org/route/47"], "2026-11-23")
+
+    def test_fixed_pages_get_their_own_dates(self):
+        got = self.lastmods({"index.html": "2026-12-10", "SUPPORT.md": "2026-09-18",
+                             "template.html": "2026-11-14", "style.css": "2026-11-17"})
+        self.assertEqual(got["https://bus.dydx.org/"], "2026-12-10")
+        self.assertEqual(got["https://bus.dydx.org/support.html"], "2026-11-17")
+
+    def test_fixed_page_without_dates_has_none(self):
+        self.assertEqual(self.lastmods({})["https://bus.dydx.org/support.html"], "")
+
+    def test_every_fixed_entry_has_sources(self):
+        for loc in build_route_pages.fixed_sitemap_entries():
+            self.assertIn(loc, build_route_pages.FIXED_PAGE_SOURCES)
+        for group in [build_route_pages.ROUTE_PAGE_SOURCES,
+                      *build_route_pages.FIXED_PAGE_SOURCES.values()]:
+            for path in group:
+                self.assertTrue((ROOT / path).exists(), path)
+
+
 if __name__ == "__main__":
     unittest.main()

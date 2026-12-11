@@ -75,6 +75,14 @@ class RealPagesTest(unittest.TestCase):
             self.assertEqual(len(blocks), 1, page)
             json.loads(blocks[0])
 
+    def test_homepage_names_the_site(self):
+        text = (build_site.ROOT / "index.html").read_text(encoding="utf-8")
+        block = re.search(r'<script type="application/ld\+json">(.*?)</script>', text, re.S)
+        sites = [n for n in json.loads(block.group(1))["@graph"] if n["@type"] == "WebSite"]
+        self.assertEqual(len(sites), 1)
+        self.assertEqual(sites[0]["url"], "https://bus.dydx.org/")
+        self.assertEqual(sites[0]["name"], "BusNeighbor")
+
     def test_link_maker_explains_itself_without_javascript(self):
         text = (build_site.ROOT / "share.html").read_text(encoding="utf-8")
         self.assertIn('<meta property="og:image"', text)
