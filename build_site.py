@@ -14,6 +14,7 @@ import re
 import string
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent
 PARTIALS = ROOT / "partials"
@@ -32,6 +33,16 @@ PAGE_VALUES = {
         "share_bus": "",
     },
 }
+
+# The Play badge's install-referrer tag (utm_source), by page type, never by route. A page not
+# listed here, and any page built from the badge partial, gets the site's tag.
+DEFAULT_STORE_TAG = "busneighbor_site"
+STORE_TAG = "$store_tag"
+
+
+def fill_store_tag(text: str, tag: str = DEFAULT_STORE_TAG) -> str:
+    return text.replace(STORE_TAG, quote(tag, safe=""))
+
 
 INCLUDE = re.compile(r"^([ \t]*)<!-- #include ([A-Za-z0-9_-]+\.html) -->[ \t]*$", re.M)
 LEFTOVER = "#include"
@@ -57,7 +68,8 @@ def expand_includes(text: str, partials: Path = PARTIALS) -> str:
 def build(output_dir: Path, pages=PAGES, source: Path = ROOT, partials: Path = PARTIALS) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     for page in pages:
-        text = expand_includes((source / page).read_text(encoding="utf-8"), partials)
+        # Only the badge partial's tag: the pages' own scripts use $ in template literals.
+        text = fill_store_tag(expand_includes((source / page).read_text(encoding="utf-8"), partials))
         if page in PAGE_VALUES:
             text = string.Template(text).substitute(PAGE_VALUES[page])
         (output_dir / page).write_text(text, encoding="utf-8")

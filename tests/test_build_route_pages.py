@@ -663,5 +663,25 @@ class RouteIndexTest(unittest.TestCase):
         self.assertEqual(index[2]["former"], ["10"])  # from the shipped route_aliases.json
 
 
+
+class StoreLinksTest(unittest.TestCase):
+    def test_route_page_banner_and_tags(self):
+        out = Path(tempfile.mkdtemp())
+        build_route_pages.build(META, SHAPES, NAMES, out, ["47"], PLACES, STOPS)
+        page = (out / "47.html").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r'<meta name="apple-itunes-app" content="([^"]*)">', page),
+                         ["app-id=6812131455, app-argument=https://bus.dydx.org/go?routes=47"])
+        self.assertEqual(set(re.findall(r"utm_source%3D[a-z_]+", page)),
+                         {"utm_source%3Dbusneighbor_route"})
+
+    def test_routes_index_uses_the_site_tag(self):
+        out = Path(tempfile.mkdtemp())
+        routes, src = build_route_pages.build(META, SHAPES, NAMES, out / "route", None, PLACES, STOPS)
+        build_route_pages.build_index(routes, NAMES, src, out / "routes.html")
+        page = (out / "routes.html").read_text(encoding="utf-8")
+        self.assertIn("referrer=utm_source%3Dbusneighbor_site", page)
+        self.assertNotIn("store_tag", page)
+
+
 if __name__ == "__main__":
     unittest.main()

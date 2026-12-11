@@ -92,6 +92,25 @@ class RealPagesTest(unittest.TestCase):
         for url in re.findall(r'(?:href|src)="([^"]*)"', text):
             self.assertTrue(url.startswith(("/", "#", "https://", "mailto:")), url)
 
+    def test_store_tags_and_app_banner(self):
+        out = Path(tempfile.mkdtemp())
+        build_site.build(out)
+        home = (out / "index.html").read_text(encoding="utf-8")
+        self.assertIn("referrer=utm_source%3Dbusneighbor_site", home)
+        self.assertNotIn("$store_tag", home)
+        self.assertEqual(home.count('<meta name="apple-itunes-app" content="app-id=6812131455">'), 1)
+        go = (out / "go.html").read_text(encoding="utf-8")
+        self.assertEqual(go.count('<meta name="apple-itunes-app" content="app-id=6812131455">'), 1)
+        self.assertEqual(go.count("apple-itunes-app"), 1)
+        self.assertEqual(set(re.findall(r"utm_source%3D[a-z_]+", go)), {"utm_source%3Dbusneighbor_share"})
+        # Structured data names the stores without tags.
+        block = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', home,
+                                     re.S).group(1))
+        app = next(n for n in block["@graph"] if n["@type"] == "MobileApplication")
+        self.assertEqual(app["sameAs"], [
+            "https://apps.apple.com/app/busneighbor/id6812131455",
+            "https://play.google.com/store/apps/details?id=org.dydx.busneighbor_flutter"])
+
     def test_link_maker_explains_itself_without_javascript(self):
         text = (build_site.ROOT / "share.html").read_text(encoding="utf-8")
         self.assertIn('<meta property="og:image"', text)

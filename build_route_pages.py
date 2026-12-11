@@ -541,7 +541,7 @@ def index_structured_data() -> str:
 def build_index(routes: list[str], names: dict, src: Sources, path: Path) -> None:
     source = build_site.expand_includes(INDEX_TEMPLATE.read_text(encoding="utf-8"))
     entries = "\n            ".join(index_entry(r, names.get(r, ""), src) for r in routes)
-    page = string.Template(source).substitute(
+    page = string.Template(build_site.fill_store_tag(source)).substitute(
         url=INDEX_URL, count=len(routes), entries=entries, structured_data=index_structured_data())
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(page, encoding="utf-8")
