@@ -95,8 +95,10 @@ class DiffTest(unittest.TestCase):
     def test_nearby_routes_rank_by_shared_stops(self):
         got = route_changes.diff_feeds(OLD, new_feed(routes=["3", "4", "2", "5", "6"],
                                                      without=["1"]))
-        # Beta Street is beside 8 of Alpha Street's 10 stops; Gamma and Delta are too far.
+        # Beta Street is beside 8 of Alpha Street's 10 stops (and within 150 m of a ninth);
+        # Gamma and Delta are too far.
         self.assertEqual(got["ended"][0]["nearby"], ["2"])
+        self.assertEqual(got["ended"][0]["nearby_covers_pct"], 90)
 
     def test_a_route_the_feed_only_hides_has_not_ended(self):
         got = route_changes.diff_feeds(OLD, new_feed(routes=["1", "2", "3", "4", "5", "6", "7"],
@@ -166,28 +168,55 @@ class DiffTest(unittest.TestCase):
         new = feed(["2", "9"], None, names={"9": "Nine"}, stops=None, start="20270222")
         got = route_changes.diff_feeds(old, new)
         self.assertFalse(got["detailed"])
-        self.assertEqual(got["ended"], [{"id": "1", "name": "Alpha Line", "ends": [], "nearby": []},
-                                        {"id": "7", "name": "Old Seven", "ends": [], "nearby": []}])
+        self.assertEqual(got["ended"], [
+            {"id": "1", "name": "Alpha Line", "ends": [], "nearby": [], "nearby_covers_pct": 0},
+            {"id": "7", "name": "Old Seven", "ends": [], "nearby": [], "nearby_covers_pct": 0}])
         self.assertEqual(got["added"], [{"id": "9", "name": "Nine"}])
         self.assertEqual(got["changed"], [])
         self.assertIn("Routes only", route_changes.summary(got))
 
 
 class NearbyRoutesTest(unittest.TestCase):
-    def test_share_threshold_limit_and_order(self):
-        ended = [(40.0 + n * STEP, -75.0) for n in range(10)]
-        stops = {f"x{n}": ["X", 40.0 + n * STEP, -75.0005] for n in range(3)}     # 3 of 10
-        stops |= {f"y{n}": ["Y", 40.0 + n * STEP, -75.0005] for n in range(1)}    # 1 of 10
-        stops |= {f"z{n}": ["Z", 40.0 + n * STEP, -75.0005] for n in range(5)}    # 5 of 10
-        stops |= {f"w{n}": ["W", 40.0 + n * STEP, -75.0005] for n in range(3)}    # 3 of 10
-        stops |= {f"v{n}": ["V", 40.0 + n * STEP, -75.0005] for n in range(4)}    # 4 of 10
-        shapes = {r: [{"dir": "0", "stops": [s for s in stops if s.startswith(r.lower())]}]
-                  for r in ("X", "Y", "Z", "W", "V")}
-        got = route_changes.nearby_routes(ended, ["X", "Y", "Z", "W", "V"], shapes, stops)
-        self.assertEqual(got, ["Z", "V", "X"])
+    # Far enough apart that a stop beside one is near only that one.
+    WIDE = 0.002
+
+    def line(self, count: int) -> list[tuple[float, float]]:
+        return [(40.0 + n * self.WIDE, -75.0) for n in range(count)]
+
+    def routes(self, spans: dict) -> tuple[dict, dict]:
+        """Routes with a stop beside each listed index of the ended route."""
+        stops, shapes = {}, {}
+        for route_id, indexes in spans.items():
+            ids = []
+            for n in indexes:
+                ids.append(f"{route_id}{n}")
+                stops[ids[-1]] = [route_id, 40.0 + n * self.WIDE, -75.0005]
+            shapes[route_id] = [{"dir": "0", "stops": ids}]
+        return shapes, stops
+
+    def test_each_pick_covers_the_most_stops_left(self):
+        # P and Q both cover 10 stops, but Q repeats half of P's, so R's 6 new ones come first.
+        spans = {"P": range(0, 10), "Q": range(5, 15), "R": range(15, 21), "S": [21]}
+        shapes, stops = self.routes(spans)
+        got = route_changes.nearby_routes(self.line(22), ["P", "Q", "R", "S"], shapes, stops)
+        self.assertEqual(got, (["P", "R", "Q"], 95))
+
+    def test_ties_go_to_the_earlier_route(self):
+        shapes, stops = self.routes({"P": range(0, 5), "Q": range(5, 10)})
+        got = route_changes.nearby_routes(self.line(10), ["Q", "P"], shapes, stops)
+        self.assertEqual(got, (["Q", "P"], 100))
+
+    def test_each_pick_must_add_enough(self):
+        # 100 stops: a pick must add 5. Q adds only 4 after P.
+        shapes, stops = self.routes({"P": range(0, 30), "Q": range(26, 34)})
+        self.assertEqual(route_changes.nearby_routes(self.line(100), ["P", "Q"], shapes, stops),
+                         (["P"], 30))
+        # 10 stops: a pick must add 3, even though 5% would be 1.
+        shapes, stops = self.routes({"P": range(0, 2)})
+        self.assertEqual(route_changes.nearby_routes(self.line(10), ["P"], shapes, stops), ([], 0))
 
     def test_no_stops_no_suggestions(self):
-        self.assertEqual(route_changes.nearby_routes([], ["2"], OLD_SHAPES, STOPS), [])
+        self.assertEqual(route_changes.nearby_routes([], ["2"], OLD_SHAPES, STOPS), ([], 0))
 
 
 class FilesTest(unittest.TestCase):

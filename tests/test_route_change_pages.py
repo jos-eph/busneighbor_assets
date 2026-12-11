@@ -68,14 +68,26 @@ class EndedPageTest(unittest.TestCase):
         self.assertIn('<link rel="canonical" href="https://bus.dydx.org/route/1">', page)
         self.assertNotIn("noindex", page)
         self.assertIn('href="/changes.html"', page)
+        # 99 has no page, so the share the three cover together no longer holds.
+        self.assertIn("<p>These routes stop near Route 1's old stops. Each page shows where they "
+                      "are right now.</p>", page)
         self.assertNotIn("<!-- #include", page)
         self.assertIn("<loc>https://bus.dydx.org/route/1</loc><lastmod>2027-02-22</lastmod>",
                       built.sitemap)
 
+    def test_the_share_the_nearby_routes_cover(self):
+        both = {**ENDED_1, "nearby": ["47", "23"], "nearby_covers_pct": 64}
+        page = Built([change_file(ended=[both])], EFFECTIVE).page("1")
+        self.assertIn("Between them, these routes stop near 64% of Route 1's old stops. Each page "
+                      "shows where they are right now.", page)
+        one = {**ENDED_1, "nearby": ["47"], "nearby_covers_pct": 30}
+        page = Built([change_file(ended=[one])], EFFECTIVE).page("1")
+        self.assertIn("This route stops near 30% of Route 1's old stops. Its page shows", page)
+
     def test_no_nearby_routes_points_to_the_list(self):
         alone = {**ENDED_1, "nearby": []}
         page = Built([change_file(ended=[alone])], EFFECTIVE).page("1")
-        self.assertIn("No one route stops near most of Route 1's old stops", page)
+        self.assertIn("No route stops near many of Route 1's old stops", page)
         self.assertIn('<a href="/routes.html">routes list</a>', page)
 
     def test_a_route_offered_again_gets_its_normal_page(self):

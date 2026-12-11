@@ -30,10 +30,12 @@ from report_route_changes import same_name
 MIN_STOP_CHANGES = 3
 MIN_LENGTH_CHANGE = 0.10
 
-# Nearby routes for an ended one: the current routes with a stop this close to the
-# most of its stops, at least this share of them, at most this many.
+# Nearby routes for an ended one: picked one at a time, each the current route with a
+# stop within NEARBY_RADIUS_M of the most of its stops that no route picked so far is near,
+# as long as that's at least NEARBY_MIN_NEW_SHARE of its stops and NEARBY_MIN_NEW_STOPS stops.
 NEARBY_RADIUS_M = 150
-NEARBY_MIN_SHARE = 0.20
+NEARBY_MIN_NEW_SHARE = 0.05
+NEARBY_MIN_NEW_STOPS = 3
 MAX_NEARBY = 3
 
 FORMAT_VERSION = 1
@@ -105,15 +107,24 @@ def direction_stops(feed: Feed, route_id: str) -> set[tuple[str, str]]:
 
 
 def nearby_routes(ended_stops: list[tuple[float, float]], routes: list[str], shapes: dict,
-                  stops: dict) -> list[str]:
-    """The routes, from `routes`, that stop near the most of an ended route's stops."""
+                  stops: dict) -> tuple[list[str], int]:
+    """The routes, from `routes`, that between them stop near the most of an ended route's
+    stops, and the percent of its stops they're near. Ties go to the earlier route in `routes`."""
     if not ended_stops:
-        return []
-    counts = route_facts.routes_near(ended_stops, routes, shapes, stops, NEARBY_RADIUS_M)
-    order = {r: i for i, r in enumerate(routes)}
-    ranked = sorted((r for r, n in counts.items() if n / len(ended_stops) >= NEARBY_MIN_SHARE),
-                    key=lambda r: (-counts[r], order[r]))
-    return ranked[:MAX_NEARBY]
+        return [], 0
+    near = route_facts.routes_near_each(ended_stops, routes, shapes, stops, NEARBY_RADIUS_M)
+    floor = max(NEARBY_MIN_NEW_STOPS, NEARBY_MIN_NEW_SHARE * len(ended_stops))
+    left = set(range(len(ended_stops)))
+    picked: list[str] = []
+    while len(picked) < MAX_NEARBY:
+        gains = {r: sum(1 for i in left if r in near[i]) for r in routes if r not in picked}
+        best = max(gains, key=gains.get, default=None)   # max keeps the first of a tie
+        if best is None or gains[best] < floor:
+            break
+        picked.append(best)
+        left = {i for i in left if best not in near[i]}
+    covered = round(100 * (len(ended_stops) - len(left)) / len(ended_stops)) if picked else 0
+    return picked, covered
 
 
 def change(old: Feed, new: Feed, route_id: str) -> dict | None:
@@ -157,10 +168,12 @@ def diff_feeds(old: Feed, new: Feed) -> dict:
     for route_id in gone:
         if route_id in renamed_from:
             continue
-        nearby = (nearby_routes(route_facts.stop_positions(old.shapes.get(route_id, []), old.stops),
-                                new_pages, new.shapes, new.stops) if detailed else [])
+        nearby, covered = (nearby_routes(
+            route_facts.stop_positions(old.shapes.get(route_id, []), old.stops),
+            new_pages, new.shapes, new.stops) if detailed else ([], 0))
         ended.append({"id": route_id, "name": old.names.get(route_id, ""),
-                      "ends": ends(old, route_id), "nearby": nearby})
+                      "ends": ends(old, route_id), "nearby": nearby,
+                      "nearby_covers_pct": covered})
     changed = []
     if detailed:
         new_set = set(arrived)

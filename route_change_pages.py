@@ -179,15 +179,23 @@ def _route_item(route_id: str, name: str, built: frozenset[str], extra: str = ""
 
 
 def nearby_html(ended: Ended, names: dict, built: frozenset[str]) -> str:
-    """The routes to try instead, or the routes list when no one route covers much."""
+    """The routes to try instead, or the routes list when no route covers much."""
     nearby = [r for r in ended.entry["nearby"] if r in built]
     route_id = html.escape(ended.route_id)
     if not nearby:
-        return (f"<p>No one route stops near most of Route {route_id}'s old stops. "
+        return (f"<p>No route stops near many of Route {route_id}'s old stops. "
                 f'Find another on the <a href="/routes.html">routes list</a>.</p>')
+    covered = ended.entry.get("nearby_covers_pct")
+    if covered is None or len(nearby) < len(ended.entry["nearby"]):
+        lead = (f"These routes stop near Route {route_id}'s old stops." if len(nearby) > 1
+                else f"This route stops near Route {route_id}'s old stops.")
+    elif len(nearby) > 1:
+        lead = f"Between them, these routes stop near {covered}% of Route {route_id}'s old stops."
+    else:
+        lead = f"This route stops near {covered}% of Route {route_id}'s old stops."
     items = "\n            ".join(_route_item(r, names.get(r, ""), built) for r in nearby)
-    return (f"<p>These routes stop near many of Route {route_id}'s old stops. Each page shows "
-            f"where they are right now.</p>\n"
+    after = "Each page" if len(nearby) > 1 else "Its page"
+    return (f"<p>{lead} {after} shows where they are right now.</p>\n"
             f'          <ul class="route-index">\n            {items}\n          </ul>')
 
 
