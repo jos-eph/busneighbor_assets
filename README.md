@@ -42,8 +42,10 @@ Each run also compares the newest dated releases, each with the one before it,
 and attaches `route_changes_<feed_start_date>.json` (`route_changes.py`): routes
 added, ended, renamed (same name, new number), or changed (new ends, at least
 three stops added or removed in a direction, or a path at least 10% longer or
-shorter), with up to three current routes that stop within 150 meters of at
-least a fifth of an ended route's stops. Only the website reads it. A pair whose
+shorter). For an ended route it picks up to three current routes, one at a
+time, each the route with a stop within 150 meters of the most of its stops that
+no route picked so far is near (at least 5% of them, and three stops), and
+records the share of its stops they cover between them. Only the website reads it. A pair whose
 older release has no route names is skipped, and a file is rewritten only when
 the comparison comes out different, so a release revised in place, or a removal
 approved days later, gets its comparison redone.

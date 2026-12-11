@@ -212,17 +212,14 @@ def stop_positions(directions: list[dict], stops: dict) -> list[tuple[float, flo
     return list(dict.fromkeys(_positions(directions, stops)))
 
 
-def routes_near(points: list[tuple[float, float]], routes: list[str], shapes: dict, stops: dict,
-                radius_m: float) -> Counter:
-    """For each route in `routes`, how many of `points` have one of its stops within radius_m."""
+def routes_near_each(points: list[tuple[float, float]], routes: list[str], shapes: dict,
+                     stops: dict, radius_m: float) -> list[set[str]]:
+    """For each of `points`, the routes in `routes` with a stop within radius_m of it."""
     grid = _Grid(_cell_size(radius_m))
     for route_id in routes:
         for point in _positions(shapes.get(route_id, []), stops):
             grid.add(point, route_id)
-    counts: Counter = Counter()
-    for point in points:
-        counts.update(set(grid.near(point, radius_m)))
-    return counts
+    return [set(grid.near(point, radius_m)) for point in points]
 
 
 def connections(route_id: str, routes: list[str], shapes: dict, stops: dict) -> list[str]:
