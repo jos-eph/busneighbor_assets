@@ -193,6 +193,14 @@ class DeployCopiesTest(unittest.TestCase):
                 name = match.group(1) or match.group(2)
                 self.assertIn(name, names, f"{page} uses /{name}, which the deploy doesn't copy")
 
+    def test_release_runs_drive_the_daily_rebuild(self):
+        deploy = self.WORKFLOW.read_text(encoding="utf-8")
+        release = (self.WORKFLOW.parent / "release-septa-meta.yml").read_text(encoding="utf-8")
+        name = re.search(r"^name: (.+)$", release, re.MULTILINE).group(1)
+        self.assertIn(f'workflows: ["{name}"]', deploy)
+        self.assertRegex(release, r"cron: '\d+ \d+ \* \* \*'", "the release run must stay daily")
+        self.assertNotIn("cron:", deploy, "the release run already rebuilds the site daily")
+
     def test_cards_get_a_python_their_wheels_are_pinned_for(self):
         workflow = self.WORKFLOW.read_text(encoding="utf-8")
         version = re.search(r"python-version: '3\.(\d+)'", workflow)

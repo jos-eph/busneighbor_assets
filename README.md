@@ -399,7 +399,9 @@ in the CSV, and does nothing once none are left.
 
 bus.dydx.org is built by
 [`.github/workflows/deploy-privacy-policy.yml`](.github/workflows/deploy-privacy-policy.yml)
-into plain static files. Shared pieces (footer, store badges, brand link, and the
+into plain static files. It runs when the site's files change on `main` and
+after every run of the release workflow above, which checks daily, so the site
+also rebuilds once a day. Shared pieces (footer, store badges, brand link, and the
 live pages' header, live section, and legal lines) live in `partials/` and are
 filled in at build time by `build_site.py`, so a page in the repository shows
 `<!-- #include … -->` markers until it is built. The route pages come from

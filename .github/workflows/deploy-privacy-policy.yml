@@ -55,12 +55,13 @@ on:
       - '.well-known/**'
       - '.github/workflows/deploy-privacy-policy.yml'
   # The route pages read septameta.json from the site, so redeploy whenever a
-  # release finishes. The daily run covers a release paused for approval.
+  # release run finishes. That run checks the bundle daily and finishes even
+  # when it builds nothing, so this is also the site's daily rebuild, which
+  # date-based page content relies on. A run paused for a removal approval
+  # finishes, and so redeploys, once the approval is given.
   workflow_run:
     workflows: ["Release SEPTA meta"]
     types: [completed]
-  schedule:
-    - cron: '23 7 * * *'
   workflow_dispatch:
 
 permissions:
