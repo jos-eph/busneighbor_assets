@@ -98,6 +98,37 @@ def distance_m(a: tuple[float, float], b: tuple[float, float]) -> float:
                       (a[1] - b[1]) * METERS_PER_DEGREE_LON * lon_scale)
 
 
+def decode_polyline(text: str, precision: int = 5) -> list[tuple[float, float]]:
+    """Google encoded polyline → [(lat, lon), …]."""
+    points, index, lat, lon = [], 0, 0, 0
+    factor = 10 ** precision
+    while index < len(text):
+        deltas = []
+        for _ in range(2):
+            shift = result = 0
+            while True:
+                byte = ord(text[index]) - 63
+                index += 1
+                result |= (byte & 0x1F) << shift
+                shift += 5
+                if byte < 0x20:
+                    break
+            deltas.append(~(result >> 1) if result & 1 else result >> 1)
+        lat += deltas[0]
+        lon += deltas[1]
+        points.append((lat / factor, lon / factor))
+    return points
+
+
+def path_length_m(directions: list[dict]) -> float:
+    """The length of every direction's main path, added up."""
+    total = 0.0
+    for direction in directions:
+        points = decode_polyline(direction.get("primary") or "")
+        total += sum(distance_m(a, b) for a, b in zip(points, points[1:]))
+    return total
+
+
 def _known(direction: dict, stops: dict) -> list[str]:
     """The direction's rider stops that the stop table has, in order."""
     return [stop_id for stop_id in direction.get("stops", [])
@@ -174,6 +205,24 @@ def _cell_size(radius_m: float) -> float:
     # A degree of longitude is shorter than one of latitude, so widen the cell
     # until it covers the radius east and west too (this far north, by about 1.4).
     return radius_m * 1.5
+
+
+def stop_positions(directions: list[dict], stops: dict) -> list[tuple[float, float]]:
+    """Where the route's rider stops are, each place once."""
+    return list(dict.fromkeys(_positions(directions, stops)))
+
+
+def routes_near(points: list[tuple[float, float]], routes: list[str], shapes: dict, stops: dict,
+                radius_m: float) -> Counter:
+    """For each route in `routes`, how many of `points` have one of its stops within radius_m."""
+    grid = _Grid(_cell_size(radius_m))
+    for route_id in routes:
+        for point in _positions(shapes.get(route_id, []), stops):
+            grid.add(point, route_id)
+    counts: Counter = Counter()
+    for point in points:
+        counts.update(set(grid.near(point, radius_m)))
+    return counts
 
 
 def connections(route_id: str, routes: list[str], shapes: dict, stops: dict) -> list[str]:

@@ -32,6 +32,9 @@ on:
       - 'route_page.html'
       - 'routes_page.html'
       - 'build_route_pages.py'
+      - 'route_change_pages.py'
+      - 'ended_route_page.html'
+      - 'changes_page.html'
       - 'route_facts.py'
       - 'route_places.json'
       - 'route_aliases.json'
@@ -161,6 +164,23 @@ jobs:
               "https://github.com/jos-eph/busneighbor_assets/releases/download/current/${f}"
           done
 
+      # What each schedule change ended, renamed, or changed, from the release workflow's
+      # route_changes.py. A failed download fails the build and leaves the previous deploy live,
+      # so a page about an ended route never drops out by accident.
+      - name: Download the route changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/route-changes
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq '.[].assets[] | select(.name | test("^route_changes_[0-9]{8}\\.json$")) | .browser_download_url' \
+            > /tmp/route-changes.txt
+          while IFS= read -r url; do
+            curl -fsSL --retry 3 -o "/tmp/route-changes/${url##*/}" "${url}"
+          done < /tmp/route-changes.txt
+          echo "$(wc -l < /tmp/route-changes.txt) route change files"
+
       # Each route's link-preview card. Pages whose card is missing keep the
       # generic image, so a failure here never stops the deploy.
       - name: Draw the link-preview cards
@@ -172,8 +192,9 @@ jobs:
             --shapes /tmp/route-data/septashapes.json --names /tmp/route-data/route_names.json \
             --output-dir _site/og/route
 
-      # One page per route at /route/<id>, the index at /routes.html, and the
-      # sitemap (replacing the copy of the fixed entries above).
+      # One page per route at /route/<id>, a page for each ended route, the index at
+      # /routes.html, /changes.html, and the sitemap (replacing the copy of the fixed entries
+      # above).
       - name: Build the route pages
         run: |
           python3 tools/content_dates.py > /tmp/route-data/content_dates.json
@@ -183,7 +204,8 @@ jobs:
             --output-dir _site/route --live-data-dir _site/live-data \
             --index _site/routes.html --sitemap _site/sitemap.xml \
             --route-index _site/route-index.json --og-cards-dir _site/og/route \
-            --content-dates /tmp/route-data/content_dates.json
+            --content-dates /tmp/route-data/content_dates.json \
+            --changes-dir /tmp/route-changes --changes-page _site/changes.html
 
       # The live map's tiles, from the lovmaps release. A download that doesn't
       # match its published SHA-256 fails the build and leaves the previous

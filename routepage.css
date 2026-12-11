@@ -195,6 +195,11 @@
   font-weight: 400;
 }
 
+.route-page .index-changes {
+  margin: 0 0 1rem;
+  font-weight: 600;
+}
+
 .route-page .breadcrumbs ol {
   display: flex;
   flex-wrap: wrap;

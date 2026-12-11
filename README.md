@@ -38,6 +38,16 @@ that decision, `plan_septa_release.py` keeps the pending routes, and
 `route_names_<feed_start_date>.json`, which lets a later summary name a route
 that has left the feed.
 
+Each run also compares the newest dated releases, each with the one before it,
+and attaches `route_changes_<feed_start_date>.json` (`route_changes.py`): routes
+added, ended, renamed (same name, new number), or changed (new ends, at least
+three stops added or removed in a direction, or a path at least 10% longer or
+shorter), with up to three current routes that stop within 150 meters of at
+least a fifth of an ended route's stops. Only the website reads it. A pair whose
+older release has no route names is skipped, and a file is rewritten only when
+the comparison comes out different, so a release revised in place, or a removal
+approved days later, gets its comparison redone.
+
 The workflow checks daily and builds only when the bundle's `ETag` or
 `Last-Modified` differs from what `current`'s `septa_source.txt` recorded.
 Only that workflow writes the `current` release, and only from `main`:
@@ -412,6 +422,19 @@ streets, stops, stations, and connections from `septashapes.json` and
 `route_name_overrides.json` spells out abbreviated route names. The same step
 writes the index of route pages (`routes_page.html`) and the sitemap: the fixed
 entries in `sitemap.xml`, then the index and every route page.
+
+### Schedule changes
+
+The deploy downloads every `route_changes_<date>.json` from the dated releases,
+and `route_change_pages.py` turns them into pages. A route that leaves the feed
+keeps a page at `/route/<id>` (`ended_route_page.html`) that says so and links
+the nearby routes; it's in the sitemap for a year after the change, then marked
+`noindex`. A changed route's page carries a dated note above its live section
+for 90 days. `/changes.html` (`changes_page.html`) lists the latest change that
+changed anything, linked from the routes list for those 90 days. A renamed
+route's old number joins its former numbers, as in `route_aliases.json`. The
+route list always wins: a route that comes back gets its normal page. The pages
+depend on the date, so the daily rebuild is what retires them.
 
 ### Live buses
 

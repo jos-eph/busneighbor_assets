@@ -724,3 +724,61 @@ jobs:
           gh release upload current --clobber \
             --repo "${GITHUB_REPOSITORY}" septameta.json septameta.json.sha256
           echo "::notice::Published without ${PENDING}."
+
+  route-changes:
+    # Compares each of the newest dated releases with the one before it and attaches
+    # route_changes_<date>.json, which the website reads to keep pages for ended routes and
+    # note changed ones; the app never reads it. Runs every day, after any publish or
+    # approval in the same run, and only writes a file that is missing or no longer matches,
+    # so a release revised in place, or approved days later, gets its comparison redone.
+    # A pair whose older release has no route names (before 2026-11-22) is skipped.
+    needs: [release, publish-removal]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write   # attach route_changes_<date>.json to dated releases
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Compare the newest dated releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # Tags are septameta-YYYYMMDD, so a lexical sort is a date sort.
+          mapfile -t TAGS < <(gh release list --repo "${GITHUB_REPOSITORY}" --limit 1000 \
+            --json tagName --jq '.[].tagName' | grep -E '^septameta-[0-9]{8}$' | sort | tail -n 4)
+          for ((i = 1; i < ${#TAGS[@]}; i++)); do
+            OLD="${TAGS[i-1]}"
+            NEW="${TAGS[i]}"
+            WORK="/tmp/route-changes/${NEW}"
+            mkdir -p "${WORK}/old" "${WORK}/new" "${WORK}/published"
+            for pair in "${OLD}:old" "${NEW}:new"; do
+              gh release download "${pair%%:*}" --repo "${GITHUB_REPOSITORY}" \
+                --dir "${WORK}/${pair##*:}" --clobber \
+                --pattern 'septameta_*.json' --pattern 'route_names_*.json' \
+                --pattern 'septashapes_*.json' --pattern 'route_stops_*.json'
+            done
+            if ! compgen -G "${WORK}/old/route_names_*.json" > /dev/null; then
+              echo "${OLD} has no route names; not comparing it with ${NEW}."
+              continue
+            fi
+            OUT="${WORK}/route_changes_${NEW#septameta-}.json"
+            python route_changes.py --old-dir "${WORK}/old" --new-dir "${WORK}/new" \
+              --output "${OUT}" | tee -a "$GITHUB_STEP_SUMMARY"
+            gh release download "${NEW}" --repo "${GITHUB_REPOSITORY}" \
+              --dir "${WORK}/published" --clobber --pattern "${OUT##*/}" 2>/dev/null || true
+            if cmp -s "${OUT}" "${WORK}/published/${OUT##*/}"; then
+              echo "${NEW} already has this comparison."
+            else
+              gh release upload "${NEW}" --repo "${GITHUB_REPOSITORY}" --clobber "${OUT}"
+              echo "Attached ${OUT##*/} to ${NEW}." | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+          done

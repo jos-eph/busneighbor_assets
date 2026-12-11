@@ -238,6 +238,20 @@ main.wrap {
   font-size: 1.0625rem;
 }
 
+/* A recent schedule change, above the live section. */
+.change-note {
+  margin: -16px 0 24px;
+  padding: 12px 16px;
+  border-radius: var(--radius);
+  background: var(--alert-bg);
+}
+
+@media (forced-colors: active) {
+  .change-note {
+    border: 1px solid CanvasText;
+  }
+}
+
 /* Buttons */
 
 .button {
