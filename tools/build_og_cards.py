@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import build_route_pages  # noqa: E402
+from route_facts import decode_polyline  # noqa: E402
 
 WIDTH, HEIGHT = 1200, 630
 SCALE = 2  # drawn at twice the size, then reduced, for smooth edges
@@ -80,28 +81,6 @@ def luminance(hex_color: str) -> float:
 def contrast(a: str, b: str) -> float:
     light, dark = sorted((luminance(a), luminance(b)), reverse=True)
     return (light + 0.05) / (dark + 0.05)
-
-
-def decode_polyline(text: str, precision: int = 5) -> list[tuple[float, float]]:
-    """Google encoded polyline → [(lat, lon), …]."""
-    points, index, lat, lon = [], 0, 0, 0
-    factor = 10 ** precision
-    while index < len(text):
-        deltas = []
-        for _ in range(2):
-            shift = result = 0
-            while True:
-                byte = ord(text[index]) - 63
-                index += 1
-                result |= (byte & 0x1F) << shift
-                shift += 5
-                if byte < 0x20:
-                    break
-            deltas.append(~(result >> 1) if result & 1 else result >> 1)
-        lat += deltas[0]
-        lon += deltas[1]
-        points.append((lat / factor, lon / factor))
-    return points
 
 
 def fit(lines: list[list[tuple[float, float]]], box: tuple[int, int, int, int],

@@ -56,7 +56,8 @@ def _sightings(route_id: str, coverage: dict | None) -> str:
         return UNKNOWN
 
 
-def _same_name(name: str | None, others: dict[str, str | None]) -> list[str]:
+def same_name(name: str | None, others: dict[str, str | None]) -> list[str]:
+    """The routes in `others` called exactly `name`, ignoring case: a likely rename."""
     if not name:
         return []
     return [r for r, other in others.items()
@@ -85,7 +86,7 @@ def render(changes: list[tuple[str, str]], *, version: str,
     lines += ["| Route | Change | Name | Seen with vehicles | Note |",
               "|---|---|---|---|---|"]
     for route_id, kind in changes:
-        matches = _same_name(name_of[route_id],
+        matches = same_name(name_of[route_id],
                              leaving if kind == ADDED else added)
         note = (f"Same name as {', '.join(matches)}; possibly a rename"
                 if matches else "")
