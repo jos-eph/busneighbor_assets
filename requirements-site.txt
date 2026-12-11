@@ -1,0 +1,12 @@
+# Pillow draws the link-preview cards (tools/build_og_cards.py). The rest of
+# the site build is standard library. Pinned with hashes: the cards must come
+# out byte for byte the same from the same inputs.
+#
+# Install with: pip install --require-hashes -r requirements-site.txt
+# Wheels: CPython 3.12 and 3.13, manylinux x86_64 and aarch64. Hashes from
+# https://pypi.org/pypi/pillow/13.0.0/json.
+pillow==13.0.0 \
+    --hash=sha256:42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca \
+    --hash=sha256:8bf295fe459343bc6093c8e5e0df60bfa189e0fcb775a22e2c2488fdeccc6c0d \
+    --hash=sha256:5f56499c1a74d2b862beb0c33b8016f99d095858455df9d21583bbbc1c15b582 \
+    --hash=sha256:19b66ca0a4d25cc0200b381ce824c7ea090db61427315e73cfb05dbf1b35c369

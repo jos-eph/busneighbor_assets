@@ -15,6 +15,8 @@ on:
       - 'report_route_changes.py'
       - 'fetching.py'
       - 'tests/**'
+      - 'tools/**'
+      - 'requirements-site.txt'
       - '.github/workflows/release-septa-meta.yml'
       - '.github/workflows/build-check.yml'
   workflow_dispatch:
@@ -38,6 +40,10 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: '3.12'
+
+      # The link-preview card tests need Pillow; without it they skip.
+      - name: Install the site's Pillow
+        run: pip install --require-hashes -r requirements-site.txt
 
       - name: Run unit tests
         run: python -m unittest discover -s tests -v

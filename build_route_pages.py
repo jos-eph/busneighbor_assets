@@ -46,6 +46,9 @@ NEIGHBORHOODS_SOURCE = ("https://github.com/opendataphilly/open-geo-data/tree/ma
                         "philadelphia-neighborhoods")
 OSM_COPYRIGHT = "https://www.openstreetmap.org/copyright"
 SCHEDULE_URL = "https://www.septa.org/schedules/{route}"
+GENERIC_IMAGE = f"{SITE}/images/og-image.png"
+GENERIC_IMAGE_ALT = ("The BusNeighbor app icon, a bus with the Liberty Bell in its window, beside the "
+                     "words BusNeighbor: Live Philly buses for everyone.")
 STORE_URLS = (
     "https://apps.apple.com/app/busneighbor/id6812131455",
     "https://play.google.com/store/apps/details?id=org.dydx.busneighbor_flutter",
@@ -157,6 +160,7 @@ class Sources:
     directions: dict = field(default_factory=dict)  # septameta.json "directions"
     refresh_secs: int = MIN_ADVERTISED_REFRESH_SECS  # what the page text claims
     aliases: dict = field(default_factory=dict)  # route id -> former ids, route_aliases.json
+    og_cards: Path | None = None   # tools/build_og_cards.py's output; a missing card → generic image
 
 
 @dataclass(frozen=True)
@@ -418,6 +422,16 @@ def live_data_json(data: dict) -> str:
     return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
 
+def preview_image(route_id: str, name: str, src: Sources) -> tuple[str, str]:
+    """The link preview's image and alt text: the route's own card if it was drawn."""
+    if src.og_cards is None or not (src.og_cards / f"{route_id}.png").is_file():
+        return GENERIC_IMAGE, GENERIC_IMAGE_ALT
+    named = f", {name}" if name else ""
+    return (f"{SITE}/og/route/{route_id}.png",
+            f"Route {route_id}'s path, with the words SEPTA Route {route_id}{named}, live on "
+            f"BusNeighbor.")
+
+
 def render_page(template: string.Template, route_id: str, name: str, src: Sources,
                 data: dict | None = None) -> str:
     vehicle = vehicle_noun(route_id)
@@ -433,7 +447,10 @@ def render_page(template: string.Template, route_id: str, name: str, src: Source
     if former:
         subtitle = f"{subtitle} · formerly Route {former}" if subtitle else f"Formerly Route {former}"
     data = data if data is not None else live_data(route_id, vehicle, src)
+    image, image_alt = preview_image(route_id, name, src)
     return template.substitute(
+        og_image=image,
+        og_image_alt=html.escape(image_alt),
         title=html.escape(title),
         description=html.escape(description_text(route_id, vehicle, facts, src.refresh_secs,
                                                  former)),
@@ -461,7 +478,7 @@ def render_page(template: string.Template, route_id: str, name: str, src: Source
 def build(meta: dict, shapes: dict, names: dict, output_dir: Path, only: list[str] | None,
           places: dict, stops: dict, live_data_dir: Path | None = None,
           refresh_secs: int = MIN_ADVERTISED_REFRESH_SECS,
-          aliases: dict | None = None) -> tuple[list[str], Sources]:
+          aliases: dict | None = None, og_cards: Path | None = None) -> tuple[list[str], Sources]:
     offered = offered_routes(meta)
     routes = [r for r in offered if r not in SHUTTLES]
     if only:
@@ -479,6 +496,7 @@ def build(meta: dict, shapes: dict, names: dict, output_dir: Path, only: list[st
         directions=meta.get("directions", {}),
         refresh_secs=refresh_secs,
         aliases=former_ids(aliases or {}),
+        og_cards=og_cards,
     )
     # Shared pieces (header, live section, footer) first, then the per-route values.
     source = build_site.expand_includes(TEMPLATE.read_text(encoding="utf-8"))
@@ -611,6 +629,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--index", help="also write the index of route pages here")
     parser.add_argument("--sitemap", help="also write the sitemap here")
     parser.add_argument("--route-index", help="also write the route finder's list here")
+    parser.add_argument("--og-cards-dir",
+                        help="where tools/build_og_cards.py drew <route>.png; pages use their card "
+                             "when it's there")
     parser.add_argument("--content-dates",
                         help="JSON of source path -> YYYY-MM-DD last changed, for the sitemap")
     args = parser.parse_args(argv)
@@ -621,7 +642,8 @@ def main(argv: list[str] | None = None) -> int:
     written, src = build(_load(args.meta), shapes, names, Path(args.output_dir), only,
                          _load(args.places), _load(args.stops),
                          Path(args.live_data_dir) if args.live_data_dir else None,
-                         advertised_refresh_secs(Path(args.live_config)), aliases)
+                         advertised_refresh_secs(Path(args.live_config)), aliases,
+                         Path(args.og_cards_dir) if args.og_cards_dir else None)
     print(f"wrote {len(written)} route pages")
     if args.index:
         build_index(written, names, src, Path(args.index))
