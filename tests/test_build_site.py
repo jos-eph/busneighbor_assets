@@ -83,6 +83,15 @@ class RealPagesTest(unittest.TestCase):
         self.assertEqual(sites[0]["url"], "https://bus.dydx.org/")
         self.assertEqual(sites[0]["name"], "BusNeighbor")
 
+    def test_not_found_page(self):
+        out = Path(tempfile.mkdtemp())
+        build_site.build(out)
+        text = (out / "404.html").read_text(encoding="utf-8")
+        self.assertEqual(text.count('<meta name="robots" content="noindex">'), 1)
+        self.assertIn("data-route-finder", text)
+        for url in re.findall(r'(?:href|src)="([^"]*)"', text):
+            self.assertTrue(url.startswith(("/", "#", "https://", "mailto:")), url)
+
     def test_link_maker_explains_itself_without_javascript(self):
         text = (build_site.ROOT / "share.html").read_text(encoding="utf-8")
         self.assertIn('<meta property="og:image"', text)

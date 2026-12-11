@@ -81,9 +81,10 @@ ROUTE_PAGE_SOURCES = (
     "route_aliases.json", "route_name_overrides.json", "route_places.json", "partials",
     "route.css", "routepage.css", "gtfsrt.js", "livesettings.js", "livelist.js", "livelocate.js",
     "livemap_model.js", "livemap.js", "livepage.js", "routepage.js", "live-config.json",
+    "routefind.js",
 )
 FIXED_PAGE_SOURCES = {
-    f"{SITE}/": ("index.html", "partials", "style.css"),
+    f"{SITE}/": ("index.html", "partials", "style.css", "routefind.js"),
     f"{SITE}/support.html": ("SUPPORT.md", "template.html", "style.css"),
     f"{SITE}/bn_privacy.html": ("PRIVACY_POLICY.md", "template.html", "style.css"),
     f"{SITE}/share.html": ("share.html", "partials", "style.css", "routelink.js", "routeqr.js",
@@ -529,6 +530,19 @@ def newest_date(sources, dates: dict, floor: str = "") -> str:
     return max([floor] + [dates[p] for p in sources if dates.get(p)])
 
 
+def route_index(routes: list[str], names: dict, aliases: dict) -> list[dict]:
+    """route-index.json, for the route finder: each page's id, name, and former ids. A former id
+    with "finder": false (a letter SEPTA now uses for a rail line) is left out."""
+    entries = aliases.get("routes", {})
+
+    def former(route_id: str) -> list[str]:
+        entry = entries.get(route_id)
+        return list(entry["former"]) if entry and entry.get("finder", True) else []
+
+    return [{"id": r, "name": names.get(r, "") or f"Route {r}", "former": former(r)}
+            for r in routes]
+
+
 def sitemap_xml(fixed: list[str], routes: list[str], lastmod: str,
                 dates: dict | None = None) -> str:
     """The fixed pages, then the index and every route page, stamped with the feed's date.
@@ -592,20 +606,27 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--routes", help="comma-separated subset to build")
     parser.add_argument("--index", help="also write the index of route pages here")
     parser.add_argument("--sitemap", help="also write the sitemap here")
+    parser.add_argument("--route-index", help="also write the route finder's list here")
     parser.add_argument("--content-dates",
                         help="JSON of source path -> YYYY-MM-DD last changed, for the sitemap")
     args = parser.parse_args(argv)
     only = [r.strip() for r in args.routes.split(",")] if args.routes else None
     shapes = _load(args.shapes)
     names = apply_name_overrides(_load(args.names), _load(args.name_overrides))
+    aliases = _load(args.aliases)
     written, src = build(_load(args.meta), shapes, names, Path(args.output_dir), only,
                          _load(args.places), _load(args.stops),
                          Path(args.live_data_dir) if args.live_data_dir else None,
-                         advertised_refresh_secs(Path(args.live_config)), _load(args.aliases))
+                         advertised_refresh_secs(Path(args.live_config)), aliases)
     print(f"wrote {len(written)} route pages")
     if args.index:
         build_index(written, names, src, Path(args.index))
         print(f"wrote {args.index}")
+    if args.route_index:
+        Path(args.route_index).write_text(
+            json.dumps(route_index(written, names, aliases), ensure_ascii=False,
+                       separators=(",", ":")) + "\n", encoding="utf-8")
+        print(f"wrote {args.route_index}")
     if args.sitemap:
         dates = _load(args.content_dates) if args.content_dates else None
         xml = sitemap_xml(fixed_sitemap_entries(), written, shapes.get("generated", "")[:10], dates)

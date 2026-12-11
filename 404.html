@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex">
+  <title>Page not found | BusNeighbor</title>
+  <link rel="icon" href="/images/icon-192.png">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/routepage.css">
+</head>
+<body class="landing route-page">
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="hero">
+    <div class="wrap">
+      <div class="hero-text">
+        <!-- #include brand.html -->
+        <h1 data-not-found-heading>That page isn't here.</h1>
+        <p class="lede" data-not-found-detail>Find a route below, or go to
+          <a href="/routes.html">all routes</a> or <a href="/">the BusNeighbor homepage</a>.</p>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <div class="wrap">
+      <div class="route">
+        <form class="route-finder" data-route-finder action="/routes.html" method="get" role="search">
+          <label for="missing-route">Find a route</label>
+          <div class="route-finder-row">
+            <input id="missing-route" name="route" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
+            <button type="submit">Show live buses</button>
+          </div>
+          <p class="route-finder-status" role="status"></p>
+        </form>
+        <p><a href="/routes.html">See all routes</a></p>
+      </div>
+    </div>
+  </main>
+
+  <!-- #include footer.html -->
+  <script type="module">
+    import { initNotFound } from '/routefind.js';
+    initNotFound(document);
+  </script>
+</body>
+</html>

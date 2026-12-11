@@ -54,6 +54,14 @@ $structured_data
       <div class="route">
         <section aria-labelledby="all-routes">
           <h2 id="all-routes">All routes</h2>
+          <form class="route-finder" data-route-finder action="/routes.html" method="get" role="search">
+            <label for="index-route">Find a route</label>
+            <div class="route-finder-row">
+              <input id="index-route" name="route" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
+              <button type="submit">Show live buses</button>
+            </div>
+            <p class="route-finder-status" role="status"></p>
+          </form>
           <ul class="route-index">
             $entries
           </ul>
@@ -63,5 +71,9 @@ $structured_data
   </main>
 
   <!-- #include footer.html -->
+  <script type="module">
+    import { initFinders } from '/routefind.js';
+    initFinders(document);
+  </script>
 </body>
 </html>

@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 PARTIALS = ROOT / "partials"
-PAGES = ("index.html", "share.html", "go.html")
+PAGES = ("index.html", "share.html", "go.html", "404.html")
 
 # Values a page's shared pieces leave open, by page: the live section's heading, map label,
 # and noun, which route pages fill per route (build_route_pages.py).

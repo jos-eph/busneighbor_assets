@@ -632,5 +632,36 @@ class SitemapDatesTest(unittest.TestCase):
                 self.assertTrue((ROOT / path).exists(), path)
 
 
+
+class RouteIndexTest(unittest.TestCase):
+    def test_matches_the_pages_and_keeps_finder_false_out(self):
+        aliases = {"routes": {"T1": {"former": ["10"]}, "47": {"former": ["G"], "finder": False}}}
+        out = Path(tempfile.mkdtemp())
+        routes, _ = build_route_pages.build(META, SHAPES, NAMES, out, None, PLACES, STOPS,
+                                            aliases=aliases)
+        index = build_route_pages.route_index(routes, NAMES, aliases)
+        self.assertEqual([e["id"] for e in index], routes)
+        self.assertEqual(sorted(p.stem for p in out.iterdir()), sorted(e["id"] for e in index))
+        by_id = {e["id"]: e for e in index}
+        self.assertEqual(by_id["T1"], {"id": "T1", "name": "Route T1", "former": ["10"]})
+        self.assertEqual(by_id["47"]["former"], [])
+        self.assertEqual(by_id["47"]["name"], "Whitman Plaza to 5th-Godfrey")
+
+    def test_main_writes_it(self):
+        tmp = Path(tempfile.mkdtemp())
+        files = {}
+        for name, document in (("meta", META), ("shapes", SHAPES), ("names", NAMES),
+                               ("stops", STOPS), ("places", PLACES)):
+            files[name] = tmp / f"{name}.json"
+            files[name].write_text(json.dumps(document), encoding="utf-8")
+        argv = [f"--{k}={v}" for k, v in files.items()]
+        argv += [f"--output-dir={tmp / 'route'}", f"--route-index={tmp / 'route-index.json'}"]
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(build_route_pages.main(argv), 0)
+        index = json.loads((tmp / "route-index.json").read_text(encoding="utf-8"))
+        self.assertEqual([e["id"] for e in index], ["47", "23", "T1", "310"])
+        self.assertEqual(index[2]["former"], ["10"])  # from the shipped route_aliases.json
+
+
 if __name__ == "__main__":
     unittest.main()
