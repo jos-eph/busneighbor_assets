@@ -107,6 +107,7 @@ class RealPagesTest(unittest.TestCase):
         block = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', home,
                                      re.S).group(1))
         app = next(n for n in block["@graph"] if n["@type"] == "MobileApplication")
+        self.assertEqual(app["downloadUrl"], app["sameAs"])
         self.assertEqual(app["sameAs"], [
             "https://apps.apple.com/app/busneighbor/id6812131455",
             "https://play.google.com/store/apps/details?id=org.dydx.busneighbor_flutter"])
