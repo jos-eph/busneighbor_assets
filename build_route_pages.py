@@ -17,6 +17,10 @@ shared-link page (/go) reads.
 Optionally also writes the index of route pages (--index, from
 routes_page.html) and the sitemap (--sitemap: the fixed entries in
 sitemap.xml, the index, and every route page).
+
+With --changes-dir, the schedule changes route_changes.py found shape the build too
+(route_change_pages.py): an ended route keeps a page at its address, a changed route's
+page carries a dated note, and --changes-page writes /changes.html.
 """
 
 import argparse
@@ -27,9 +31,11 @@ import string
 import sys
 from xml.sax.saxutils import escape as xml_escape
 from dataclasses import dataclass, field
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import build_site
+import route_change_pages as changes_lib
 import route_facts as facts_lib
 
 SITE = "https://bus.dydx.org"
@@ -84,7 +90,7 @@ ROUTE_PAGE_SOURCES = (
     "route_aliases.json", "route_name_overrides.json", "route_places.json", "partials",
     "route.css", "routepage.css", "gtfsrt.js", "livesettings.js", "livelist.js", "livelocate.js",
     "livemap_model.js", "livemap.js", "livepage.js", "routepage.js", "live-config.json",
-    "routefind.js", "share.js", "routelink.js",
+    "routefind.js", "share.js", "routelink.js", "route_change_pages.py",
 )
 FIXED_PAGE_SOURCES = {
     f"{SITE}/": ("index.html", "partials", "style.css", "routefind.js"),
@@ -433,7 +439,7 @@ def preview_image(route_id: str, name: str, src: Sources) -> tuple[str, str]:
 
 
 def render_page(template: string.Template, route_id: str, name: str, src: Sources,
-                data: dict | None = None) -> str:
+                data: dict | None = None, change_note: str = "") -> str:
     vehicle = vehicle_noun(route_id)
     facts = derive_facts(route_id, src)
     places = src.places.get(route_id, {})
@@ -451,6 +457,7 @@ def render_page(template: string.Template, route_id: str, name: str, src: Source
     return template.substitute(
         og_image=image,
         og_image_alt=html.escape(image_alt),
+        change_note=f"\n\n    {change_note}" if change_note else "",
         title=html.escape(title),
         description=html.escape(description_text(route_id, vehicle, facts, src.refresh_secs,
                                                  former)),
@@ -475,10 +482,30 @@ def render_page(template: string.Template, route_id: str, name: str, src: Source
     )
 
 
+@dataclass(frozen=True)
+class ChangePages:
+    """What the schedule changes add to a build."""
+    changes: list                  # route_change_pages.Change, oldest first
+    today: date
+    ended: dict                    # route id -> route_change_pages.Ended, for ended-route pages
+
+    @property
+    def shown(self):
+        return changes_lib.shown_change(self.changes)
+
+
+def change_pages_for(meta: dict, changes: list, today: date | None = None) -> ChangePages:
+    """The schedule changes as of today (UTC unless given): an ended route gets a page unless
+    the route list offers it again."""
+    ended = changes_lib.ended_routes(changes, frozenset(offered_routes(meta)))
+    return ChangePages(changes, today or datetime.now(timezone.utc).date(), ended)
+
+
 def build(meta: dict, shapes: dict, names: dict, output_dir: Path, only: list[str] | None,
           places: dict, stops: dict, live_data_dir: Path | None = None,
           refresh_secs: int = MIN_ADVERTISED_REFRESH_SECS,
-          aliases: dict | None = None, og_cards: Path | None = None) -> tuple[list[str], Sources]:
+          aliases: dict | None = None, og_cards: Path | None = None,
+          change_pages: ChangePages | None = None) -> tuple[list[str], Sources]:
     offered = offered_routes(meta)
     routes = [r for r in offered if r not in SHUTTLES]
     if only:
@@ -486,16 +513,20 @@ def build(meta: dict, shapes: dict, names: dict, output_dir: Path, only: list[st
         if unknown:
             raise ValueError(f"not offered: {', '.join(unknown)}")
         routes = [r for r in routes if r in only]
+    change_pages = change_pages or change_pages_for(meta, [])
+    changes, today = change_pages.changes, change_pages.today
+    ended = {} if only else change_pages.ended
+    built = frozenset(routes)
     src = Sources(
         shapes=shapes.get("routes", {}),
         stops=stops.get("stops", {}),
         rail_stations=stops.get("rail_stations", []),
         places=places.get("routes", {}),
         offered=offered,
-        built=frozenset(routes),
+        built=built,
         directions=meta.get("directions", {}),
         refresh_secs=refresh_secs,
-        aliases=former_ids(aliases or {}),
+        aliases=former_ids(changes_lib.with_renames(aliases or {}, changes)),
         og_cards=og_cards,
     )
     # Shared pieces (header, live section, footer) first, then the per-route values.
@@ -504,14 +535,67 @@ def build(meta: dict, shapes: dict, names: dict, output_dir: Path, only: list[st
     output_dir.mkdir(parents=True, exist_ok=True)
     if live_data_dir:
         live_data_dir.mkdir(parents=True, exist_ok=True)
+    notes = changes_lib.change_notes(changes, today, built)
     for route_id in routes:
         data = live_data(route_id, vehicle_noun(route_id), src)
-        page = render_page(template, route_id, names.get(route_id, ""), src, data)
+        page = render_page(template, route_id, names.get(route_id, ""), src, data,
+                           notes.get(route_id, ""))
         (output_dir / f"{route_id}.html").write_text(page, encoding="utf-8")
         if live_data_dir:
             (live_data_dir / f"{route_id}.json").write_text(live_data_json(data) + "\n",
                                                             encoding="utf-8")
+    if ended:
+        ended_template = changes_lib.load_template(changes_lib.ENDED_TEMPLATE)
+        for route_id, entry in ended.items():
+            if ROUTE_ID.match(route_id):
+                page = changes_lib.render_ended(ended_template, entry, today, names, built,
+                                                change_pages.shown, vehicle_noun(route_id))
+                (output_dir / f"{route_id}.html").write_text(page, encoding="utf-8")
     return routes, src
+
+
+def changes_link(change_pages: ChangePages) -> str:
+    """The routes list's pointer to /changes.html, while the latest change is recent."""
+    shown = change_pages.shown
+    if shown is None or not changes_lib.recent(shown, change_pages.today, changes_lib.NOTE_DAYS):
+        return ""
+    return (f'          <p class="index-changes"><a href="/changes.html">Route changes on '
+            f'{changes_lib.long_date(shown.effective)}</a></p>\n')
+
+
+def write_changes_page(change_pages: ChangePages, names: dict, built: frozenset[str],
+                       path: Path) -> bool:
+    """/changes.html, when any change changed something."""
+    shown = change_pages.shown
+    if shown is None:
+        return False
+    page = changes_lib.render_changes(changes_lib.load_template(changes_lib.CHANGES_TEMPLATE),
+                                      shown, names, built, frozenset(change_pages.ended))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(page, encoding="utf-8")
+    return True
+
+
+def change_sitemap_entries(change_pages: ChangePages, dates: dict | None,
+                           has_changes_page: bool) -> list[tuple[str, str]]:
+    """(url, lastmod) for the ended-route pages still in search, and /changes.html while its
+    change is recent. A change that hasn't started yet has no date to give."""
+    today = change_pages.today
+
+    def day(change, sources) -> str:
+        if change.effective > today:
+            return ""
+        floor = change.effective.isoformat()
+        return floor if dates is None else newest_date(sources, dates, floor)
+
+    entries = [(f"{SITE}/route/{route_id}", day(e.change, changes_lib.ENDED_PAGE_SOURCES))
+               for route_id, e in change_pages.ended.items()
+               if ROUTE_ID.match(route_id)
+               and changes_lib.recent(e.change, today, changes_lib.ENDED_SEARCH_DAYS)]
+    shown = change_pages.shown
+    if has_changes_page and changes_lib.recent(shown, today, changes_lib.NOTE_DAYS):
+        entries.append((changes_lib.CHANGES_URL, day(shown, changes_lib.CHANGES_PAGE_SOURCES)))
+    return entries
 
 
 def index_entry(route_id: str, name: str, src: Sources) -> str:
@@ -538,11 +622,13 @@ def index_structured_data() -> str:
     return json.dumps(document, indent=2).replace("</", "<\\/")
 
 
-def build_index(routes: list[str], names: dict, src: Sources, path: Path) -> None:
+def build_index(routes: list[str], names: dict, src: Sources, path: Path,
+                changes: str = "") -> None:
     source = build_site.expand_includes(INDEX_TEMPLATE.read_text(encoding="utf-8"))
     entries = "\n            ".join(index_entry(r, names.get(r, ""), src) for r in routes)
     page = string.Template(build_site.fill_store_tag(source)).substitute(
-        url=INDEX_URL, count=len(routes), entries=entries, structured_data=index_structured_data())
+        url=INDEX_URL, count=len(routes), entries=entries, structured_data=index_structured_data(),
+        changes_link=changes)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(page, encoding="utf-8")
 
@@ -552,27 +638,33 @@ def newest_date(sources, dates: dict, floor: str = "") -> str:
     return max([floor] + [dates[p] for p in sources if dates.get(p)])
 
 
-def route_index(routes: list[str], names: dict, aliases: dict) -> list[dict]:
-    """route-index.json, for the route finder: each page's id, name, and former ids. A former id
-    with "finder": false (a letter SEPTA now uses for a rail line) is left out."""
+def route_index(routes: list[str], names: dict, aliases: dict,
+                ended: dict | None = None) -> list[dict]:
+    """route-index.json, for the route finder: each page's id, name, and former ids, then the
+    ended routes' pages. A former id with "finder": false (a letter SEPTA now uses for a rail
+    line) is left out."""
     entries = aliases.get("routes", {})
 
     def former(route_id: str) -> list[str]:
         entry = entries.get(route_id)
         return list(entry["former"]) if entry and entry.get("finder", True) else []
 
-    return [{"id": r, "name": names.get(r, "") or f"Route {r}", "former": former(r)}
-            for r in routes]
+    index = [{"id": r, "name": names.get(r, "") or f"Route {r}", "former": former(r)}
+             for r in routes]
+    index += [{"id": r, "name": names.get(r) or e.entry.get("name") or f"Route {r}", "former": []}
+              for r, e in (ended or {}).items() if ROUTE_ID.match(r)]
+    return index
 
 
 def sitemap_xml(fixed: list[str], routes: list[str], lastmod: str,
-                dates: dict | None = None) -> str:
+                dates: dict | None = None, extra: list[tuple[str, str]] = ()) -> str:
     """The fixed pages, then the index and every route page, stamped with the feed's date.
 
     The feed date, not the build date: the daily deploy would otherwise mark
     every page changed every day. With dates (source path -> YYYY-MM-DD, from
     git), a route page's date is the newer of the feed's and its sources'
-    last change, and each fixed page gets its own sources' date.
+    last change, and each fixed page gets its own sources' date. extra adds
+    (url, lastmod) pairs: the pages about schedule changes.
     """
     def stamp(day: str) -> str:
         return f"<lastmod>{xml_escape(day)}</lastmod>" if day else ""
@@ -583,6 +675,7 @@ def sitemap_xml(fixed: list[str], routes: list[str], lastmod: str,
              f"</url>" for loc in fixed]
     lines += [f"  <url><loc>{xml_escape(loc)}</loc>{stamp(route_day)}</url>"
               for loc in [INDEX_URL] + [f"{SITE}/route/{r}" for r in routes]]
+    lines += [f"  <url><loc>{xml_escape(loc)}</loc>{stamp(day)}</url>" for loc, day in extra]
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
             + "\n".join(lines) + "\n</urlset>\n")
@@ -634,28 +727,44 @@ def main(argv: list[str] | None = None) -> int:
                              "when it's there")
     parser.add_argument("--content-dates",
                         help="JSON of source path -> YYYY-MM-DD last changed, for the sitemap")
+    parser.add_argument("--changes-dir",
+                        help="route_changes_<date>.json files, from the dated releases")
+    parser.add_argument("--changes-page", help="also write /changes.html here")
+    parser.add_argument("--today", type=date.fromisoformat,
+                        help="YYYY-MM-DD to build as of; defaults to today in UTC")
     args = parser.parse_args(argv)
     only = [r.strip() for r in args.routes.split(",")] if args.routes else None
     shapes = _load(args.shapes)
-    names = apply_name_overrides(_load(args.names), _load(args.name_overrides))
-    aliases = _load(args.aliases)
-    written, src = build(_load(args.meta), shapes, names, Path(args.output_dir), only,
-                         _load(args.places), _load(args.stops),
-                         Path(args.live_data_dir) if args.live_data_dir else None,
-                         advertised_refresh_secs(Path(args.live_config)), aliases,
-                         Path(args.og_cards_dir) if args.og_cards_dir else None)
-    print(f"wrote {len(written)} route pages")
+    changes = changes_lib.load_changes(Path(args.changes_dir) if args.changes_dir else None)
+    # An ended route keeps the name it had, spelled out the same way.
+    names = apply_name_overrides({**changes_lib.former_names(changes), **_load(args.names)},
+                                 _load(args.name_overrides))
+    aliases = changes_lib.with_renames(_load(args.aliases), changes)
+    meta = _load(args.meta)
+    change_pages = change_pages_for(meta, [] if only else changes, args.today)
+    written, src = build(
+        meta, shapes, names, Path(args.output_dir), only, _load(args.places),
+        _load(args.stops), Path(args.live_data_dir) if args.live_data_dir else None,
+        advertised_refresh_secs(Path(args.live_config)), aliases,
+        Path(args.og_cards_dir) if args.og_cards_dir else None, change_pages)
+    print(f"wrote {len(written)} route pages and {len(change_pages.ended)} ended-route pages")
+    has_changes_page = bool(args.changes_page) and write_changes_page(
+        change_pages, names, src.built, Path(args.changes_page))
+    if has_changes_page:
+        print(f"wrote {args.changes_page}")
     if args.index:
-        build_index(written, names, src, Path(args.index))
+        build_index(written, names, src, Path(args.index),
+                    changes_link(change_pages) if has_changes_page else "")
         print(f"wrote {args.index}")
     if args.route_index:
         Path(args.route_index).write_text(
-            json.dumps(route_index(written, names, aliases), ensure_ascii=False,
-                       separators=(",", ":")) + "\n", encoding="utf-8")
+            json.dumps(route_index(written, names, aliases, change_pages.ended),
+                       ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
         print(f"wrote {args.route_index}")
     if args.sitemap:
         dates = _load(args.content_dates) if args.content_dates else None
-        xml = sitemap_xml(fixed_sitemap_entries(), written, shapes.get("generated", "")[:10], dates)
+        xml = sitemap_xml(fixed_sitemap_entries(), written, shapes.get("generated", "")[:10], dates,
+                          change_sitemap_entries(change_pages, dates, has_changes_page))
         Path(args.sitemap).write_text(xml, encoding="utf-8")
         print(f"wrote {args.sitemap}")
     return 0

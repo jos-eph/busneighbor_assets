@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  $robots<title>$title</title>
+  <meta name="description" content="$description">
+  <link rel="canonical" href="$url">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="BusNeighbor">
+  <meta property="og:url" content="$url">
+  <meta property="og:title" content="$title">
+  <meta property="og:description" content="$description">
+  <meta property="og:image" content="https://bus.dydx.org/images/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The BusNeighbor app icon, a bus with the Liberty Bell in its window, beside the words BusNeighbor: Live Philly buses for everyone.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">
+$structured_data
+  </script>
+  <link rel="icon" href="/images/icon-192.png">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/routepage.css">
+</head>
+<body class="landing route-page">
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="hero">
+    <div class="wrap">
+      <div class="hero-text">
+        <!-- #include brand.html -->
+        <nav class="breadcrumbs" aria-label="Breadcrumb">
+          <ol>
+            <li><a href="/">BusNeighbor</a></li>
+            <li><a href="/routes.html">Routes</a></li>
+            <li><a href="/route/$route_id" aria-current="page">Route $route_id</a></li>
+          </ol>
+        </nav>
+        <h1>$heading</h1>
+        <p class="lede">$lede</p>
+        <p>$comes_back</p>
+        <div class="store-slot">
+          <!-- #include store-badges.html -->
+          <p class="store-note">Free. No ads, no accounts, no tracking.</p>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <div class="wrap">
+      <div class="route">
+        <section aria-labelledby="nearby-routes">
+          <h2 id="nearby-routes">Routes nearby</h2>
+          $nearby
+          $more
+          <form class="route-finder" data-route-finder action="/routes.html" method="get" role="search">
+            <label for="ended-route">Find a route</label>
+            <div class="route-finder-row">
+              <input id="ended-route" name="route" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
+              <button type="submit">Show live buses</button>
+            </div>
+            <p class="route-finder-status" role="status"></p>
+          </form>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <!-- #include footer.html -->
+  <script type="module">
+    import { initFinders } from '/routefind.js';
+    initFinders(document);
+  </script>
+</body>
+</html>
