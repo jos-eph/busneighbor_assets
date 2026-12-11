@@ -1,6 +1,6 @@
 name: Release SEPTA meta
 
-# Weekly refresh of septameta.json — the SEPTA bus/Metro route list and feed
+# Daily check and refresh of septameta.json — the SEPTA bus/Metro route list and feed
 # window that BusNeighbor reads at runtime. Follows the two-release pattern
 # already used by jos-eph/lovmaps: an immutable dated release for pinning and a
 # rolling `current` release for "always latest" consumers.
@@ -9,10 +9,12 @@ name: Release SEPTA meta
 #   https://github.com/jos-eph/busneighbor_assets/releases/download/current/septameta.json
 #
 # Behavior summary:
-#   * Scheduled Mondays at 06:00 UTC — 02:00 EDT / 01:00 EST. GitHub cron has no
-#     time zone, so the local hour shifts with DST; both land on Monday morning
-#     and the exact minute does not matter, since SEPTA publishes on its own
-#     cadence and this job is a no-op when nothing changed.
+#   * Scheduled daily at 06:00 UTC — 02:00 EDT / 01:00 EST. GitHub cron has no
+#     time zone, so the local hour shifts with DST; the exact minute does not
+#     matter, since SEPTA publishes on its own cadence. A scheduled run first
+#     sends a HEAD request for the bundle and builds only when its ETag (or
+#     Last-Modified) differs from what the last settled build recorded in
+#     `current`'s septa_source.txt. A missing header or record means build.
 #   * Manual run via workflow_dispatch; set push_release=false for a build-only
 #     smoke test.
 #   * Publishing is gated by RELEASE_SEPTA_META_ENABLED, which must equal the
@@ -23,11 +25,14 @@ name: Release SEPTA meta
 #     matches the published septameta.json publishes nothing.
 #   * Dated releases beyond the most recent 30 are pruned.
 #   * septashapes.json (route lines, from the same bundle) goes to `current`
-#     only, under the same gates, whenever it differs from the published copy
-#     apart from its `generated` time. It has no dated release.
+#     under the same gates, whenever it differs from the published copy apart
+#     from its `generated` time.
 #   * route_stops.json (stop names and positions, for the route pages) goes
 #     to `current` under the same gates as route_names.json, whenever its
-#     bytes differ from the published copy. It has no dated release.
+#     bytes differ from the published copy.
+#   * A dated release also keeps that build's septashapes_<date>.json and
+#     route_stops_<date>.json, so a later build can compare against the lines
+#     and stops of a feed that has ended.
 #   * A build that would stop offering a route the published document offers
 #     needs approval. The app removes a route it stops seeing from the rider's
 #     saved selection, permanently. Until someone approves, the build is
@@ -50,7 +55,7 @@ name: Release SEPTA meta
 
 on:
   schedule:
-    - cron: '0 6 * * 1'
+    - cron: '0 6 * * *'
   workflow_dispatch:
     inputs:
       push_release:
@@ -74,7 +79,35 @@ env:
   REMOVALS_ENVIRONMENT: septameta-removals
 
 jobs:
+  check:
+    # Cheap enough to run every day: one HEAD request, no download.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.fresh.outputs.changed }}
+      etag: ${{ steps.fresh.outputs.etag }}
+      last_modified: ${{ steps.fresh.outputs.last_modified }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Compare the bundle's headers with the last build's
+        id: fresh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/recorded
+          gh release download current --repo "${GITHUB_REPOSITORY}" \
+            --pattern septa_source.txt --dir /tmp/recorded --clobber \
+            || echo "::notice::No recorded bundle headers; building."
+          python3 check_source_fresh.py --source-url "${SOURCE_URL}" \
+            --recorded /tmp/recorded/septa_source.txt | tee -a "$GITHUB_OUTPUT"
+
   release:
+    needs: check
+    # Manual runs always build; scheduled runs only when the bundle moved.
+    if: github.event_name != 'schedule' || needs.check.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: septameta-release
@@ -372,6 +405,7 @@ jobs:
           fi
           echo "blocked=${BLOCKED}" >> "$GITHUB_OUTPUT"
           echo "ask=${ASK}" >> "$GITHUB_OUTPUT"
+          echo "eligible=${ELIGIBLE}" >> "$GITHUB_OUTPUT"
           echo "artifact=${ARTIFACT}" >> "$GITHUB_OUTPUT"
           echo "rehearsal=${REHEARSAL}" >> "$GITHUB_OUTPUT"
           echo "pending=${PENDING}" >> "$GITHUB_OUTPUT"
@@ -383,12 +417,19 @@ jobs:
         run: |
           set -euo pipefail
           cd ./out
-          for f in septameta.json "septameta_${START_DATE}.json" septashapes.json; do
+          # The dated release keeps this build's lines and stops.
+          cp septashapes.json "septashapes_${START_DATE}.json"
+          cp route_stops.json "route_stops_${START_DATE}.json"
+          for f in septameta.json "septameta_${START_DATE}.json" septashapes.json \
+                   "septashapes_${START_DATE}.json" "route_stops_${START_DATE}.json"; do
             sha256sum "${f}" > "${f}.sha256"
             echo "sha256(${f}) = $(awk '{print $1}' "${f}.sha256")"
           done
 
       - name: Build traceability blob
+        env:
+          SOURCE_ETAG: ${{ needs.check.outputs.etag }}
+          SOURCE_LAST_MODIFIED: ${{ needs.check.outputs.last_modified }}
         run: |
           set -euo pipefail
           {
@@ -400,6 +441,8 @@ jobs:
             echo "source_url: ${SOURCE_URL}"
             echo "septameta_sha256: $(awk '{print $1}' ./out/septameta.json.sha256)"
             echo "septashapes_sha256: $(awk '{print $1}' ./out/septashapes.json.sha256)"
+            echo "source_etag: ${SOURCE_ETAG}"
+            echo "source_last_modified: ${SOURCE_LAST_MODIFIED}"
           } > "./out/septameta_${START_DATE}.run.txt"
           cat "./out/septameta_${START_DATE}.run.txt"
 
@@ -413,6 +456,14 @@ jobs:
             ./out/septashapes.json
             ./out/route_stops.json
           retention-days: 14
+
+      - name: Keep the feed snapshot with the candidate
+        if: steps.gate.outputs.ask == 'true'
+        run: |
+          set -euo pipefail
+          cp ./out/septashapes_${START_DATE}.json ./out/septashapes_${START_DATE}.json.sha256 \
+             ./out/route_stops_${START_DATE}.json ./out/route_stops_${START_DATE}.json.sha256 \
+             ./out/pure/
 
       - name: Set the candidate aside for approval
         # Kept longer than a review can stay open, which is 30 days.
@@ -435,6 +486,10 @@ jobs:
             "./out/septameta_${START_DATE}.json"
             "./out/septameta_${START_DATE}.json.sha256"
             "./out/septameta_${START_DATE}.run.txt"
+            "./out/septashapes_${START_DATE}.json"
+            "./out/septashapes_${START_DATE}.json.sha256"
+            "./out/route_stops_${START_DATE}.json"
+            "./out/route_stops_${START_DATE}.json.sha256"
           )
           if [ -f "./out/route_names_${START_DATE}.json" ]; then
             ASSETS+=("./out/route_names_${START_DATE}.json")
@@ -467,7 +522,7 @@ jobs:
             gh release create current \
               --repo "${GITHUB_REPOSITORY}" \
               --title "Current SEPTA meta (rolling)" \
-              --notes "Rolling release: septameta.json is overwritten by every successful weekly build. Pin to a dated septameta-<start_date> release for immutability."
+              --notes "Rolling release: septameta.json is overwritten by every successful build that changes it. Pin to a dated septameta-<start_date> release for immutability."
           fi
           ASSETS=()
           if [ "${PUBLISH}" = "true" ]; then
@@ -523,6 +578,30 @@ jobs:
             gh release delete "${tag}" --yes --cleanup-tag --repo "${GITHUB_REPOSITORY}"
           done < /tmp/prune.txt
 
+      - name: Record the bundle's headers for the next check
+        # Only for a run that settled what it found. A blocked run, or one
+        # with a removal waiting, builds again the next day.
+        if: >-
+          steps.gate.outputs.eligible == 'true' &&
+          steps.gate.outputs.blocked != 'true' &&
+          steps.gate.outputs.pending == ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SOURCE_ETAG: ${{ needs.check.outputs.etag }}
+          SOURCE_LAST_MODIFIED: ${{ needs.check.outputs.last_modified }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SOURCE_ETAG}${SOURCE_LAST_MODIFIED}" ]; then
+            echo "::notice::The bundle sent no ETag or Last-Modified; nothing to record."
+            exit 0
+          fi
+          {
+            echo "etag: ${SOURCE_ETAG}"
+            echo "last_modified: ${SOURCE_LAST_MODIFIED}"
+          } > ./out/septa_source.txt
+          gh release upload current --clobber \
+            --repo "${GITHUB_REPOSITORY}" ./out/septa_source.txt
+
       - name: Fail the run if publishing was blocked
         # Last, so the build artifact above is still uploaded for inspection.
         if: steps.gate.outputs.blocked == 'true'
@@ -548,7 +627,7 @@ jobs:
   publish-removal:
     # Publishes the candidate the release job set aside, never a rebuild, so
     # what was approved is what goes out.
-    needs: [release, await-approval]
+    needs: [check, release, await-approval]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: septameta-release
@@ -574,6 +653,8 @@ jobs:
           REHEARSAL: ${{ needs.release.outputs.rehearsal }}
           EXPECTED_SHA256: ${{ needs.release.outputs.published_sha256 }}
           KILL_SWITCH: ${{ vars.RELEASE_SEPTA_META_ENABLED }}
+          SOURCE_ETAG: ${{ needs.check.outputs.etag }}
+          SOURCE_LAST_MODIFIED: ${{ needs.check.outputs.last_modified }}
         run: |
           set -euo pipefail
           cd ./approved
@@ -581,6 +662,14 @@ jobs:
           for f in septameta.json "${DATED}"; do
             sha256sum "${f}" > "${f}.sha256"
             echo "sha256(${f}) = $(awk '{print $1}' "${f}.sha256")"
+          done
+          # The release job made these sidecars with the snapshot.
+          SNAPSHOT=()
+          for f in "septashapes_${START_DATE}.json" "route_stops_${START_DATE}.json"; do
+            if [ -f "${f}" ]; then
+              sha256sum -c "${f}.sha256"
+              SNAPSHOT+=("${f}" "${f}.sha256")
+            fi
           done
           if [ "${REHEARSAL}" = "true" ]; then
             echo "::notice::Rehearsal: the approval step works. Nothing was published."
@@ -615,11 +704,13 @@ jobs:
             echo "source_url: ${SOURCE_URL}"
             echo "septameta_sha256: $(awk '{print $1}' septameta.json.sha256)"
             echo "removals_approved: ${PENDING}"
+            echo "source_etag: ${SOURCE_ETAG}"
+            echo "source_last_modified: ${SOURCE_LAST_MODIFIED}"
           } > "septameta_${START_DATE}.run.txt"
           cat "septameta_${START_DATE}.run.txt"
 
           TAG="septameta-${START_DATE}"
-          DATED_ASSETS=("${DATED}" "${DATED}.sha256" "septameta_${START_DATE}.run.txt")
+          DATED_ASSETS=("${DATED}" "${DATED}.sha256" "septameta_${START_DATE}.run.txt" "${SNAPSHOT[@]}")
           if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
             gh release upload "${TAG}" --clobber \
               --repo "${GITHUB_REPOSITORY}" "${DATED_ASSETS[@]}"
