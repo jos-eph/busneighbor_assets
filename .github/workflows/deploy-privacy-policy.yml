@@ -82,6 +82,13 @@ jobs:
           # The whole history, so the sitemap can date each page by its sources.
           fetch-depth: 0
 
+      # requirements-site.txt pins Pillow's wheels for Python 3.12 and 3.13 by hash, and the
+      # runner's own Python moves on without notice (3.14 broke the cards once).
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.12'
+
       # live-config.json sets how often every route page and shared link
       # refreshes. A mistake in it fails the build here, before anything is
       # copied, so the previous deploy and its settings stay live.
