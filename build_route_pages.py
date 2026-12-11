@@ -3,7 +3,8 @@
 Reads septameta.json (which routes, and each direction's heading word),
 septashapes.json (each route's line and stops), route_names.json (each route's
 name; route_name_overrides.json spells out the abbreviations), route_stops.json
-(stop names and positions), route_places.json (areas and landmarks), and
+(stop names and positions), route_places.json (areas and landmarks),
+route_aliases.json (the numbers renamed routes used to have), and
 live-config.json (how often pages refresh, for the page text), and writes
 <output-dir>/<route>.html from route_page.html. Offered means the app's rule:
 buses.route_list, minus realtime.overrides.no_vehicle_positions, in catalog
@@ -38,6 +39,7 @@ STATIC_SITEMAP = Path(__file__).with_name("sitemap.xml")
 INDEX_URL = f"{SITE}/routes.html"
 PLACES = Path(__file__).with_name("route_places.json")
 NAME_OVERRIDES = Path(__file__).with_name("route_name_overrides.json")
+ALIASES = Path(__file__).with_name("route_aliases.json")
 LIVE_CONFIG = Path(__file__).with_name("live-config.json")
 NEIGHBORHOODS_LICENSE = "https://creativecommons.org/licenses/by/4.0/"
 NEIGHBORHOODS_SOURCE = ("https://github.com/opendataphilly/open-geo-data/tree/master/"
@@ -137,6 +139,7 @@ class Sources:
     built: frozenset[str] = frozenset()  # routes that get a page in this build
     directions: dict = field(default_factory=dict)  # septameta.json "directions"
     refresh_secs: int = MIN_ADVERTISED_REFRESH_SECS  # what the page text claims
+    aliases: dict = field(default_factory=dict)  # route id -> former ids, route_aliases.json
 
 
 @dataclass(frozen=True)
@@ -276,12 +279,25 @@ def where_answer(route_id: str, vehicle: str, refresh_secs: int) -> str:
             f"full map, with detours.")
 
 
-def questions(route_id: str, vehicle: str, refresh_secs: int) -> list[tuple[str, str]]:
+def former_id(route_id: str, name: str, aliases: dict) -> str:
+    """The former number a page shows, or "" when there's none or the name already says it
+    (D1's name ends "(Route 101)")."""
+    former = (aliases.get(route_id) or [""])[0]
+    return "" if not former or f"Route {former}" in name else former
+
+
+def questions(route_id: str, vehicle: str, refresh_secs: int,
+              former: str = "") -> list[tuple[str, str]]:
     """The page's questions, each with its answer as HTML."""
     schedule = SCHEDULE_URL.format(route=route_id)
+    renamed = [(f"Is Route {route_id} the old Route {former}?",
+                html.escape(f"Yes. Route {route_id} used to be Route {former}. BusNeighbor uses "
+                            f"the name the agency uses now, {route_id}.", quote=False))
+               ] if former else []
     return [
         (f"Where is the Route {route_id} {vehicle} right now?",
          html.escape(where_answer(route_id, vehicle, refresh_secs), quote=False)),
+        *renamed,
         (f"Does BusNeighbor show Route {route_id} detours?",
          f"Yes. When Route {route_id} is detoured, BusNeighbor shows where the {vehicle} goes "
          f"instead, on the map and as a card that lists the streets it takes, turn by turn."),
@@ -303,17 +319,20 @@ def plain_text(fragment: str) -> str:
 
 
 def description_text(route_id: str, vehicle: str, facts: Facts,
-                     refresh_secs: int = MIN_ADVERTISED_REFRESH_SECS) -> str:
+                     refresh_secs: int = MIN_ADVERTISED_REFRESH_SECS, former: str = "") -> str:
     """The meta description: the question a searcher asks, then what the page does. Whole
-    sentences only, dropping the least useful to fit."""
+    sentences only, dropping the least useful to fit: the refresh sentence, then the ends,
+    then the former number."""
     question = f"Where's the Route {route_id} {vehicle} right now?"
     extra = f" Each {vehicle}'s next stop, updated every {refresh_secs} seconds."
     between = f" between {facts.ends[0]} and {facts.ends[1]}" if facts.ends and \
         facts.ends[0] != facts.ends[1] else ""
     candidates = []
-    for ends in dict.fromkeys([between, ""]):
-        core = f"{question} Track SEPTA Route {route_id} {plural(vehicle)}{ends} on a live map."
-        candidates += [core + extra, core]
+    for renamed in dict.fromkeys([f" Formerly Route {former}." if former else "", ""]):
+        for ends in dict.fromkeys([between, ""]):
+            core = (f"{question}{renamed} Track SEPTA Route {route_id} {plural(vehicle)}{ends} "
+                    f"on a live map.")
+            candidates += [core + extra, core]
     return next((text for text in candidates if len(text) <= MAX_DESCRIPTION), candidates[-1])
 
 
@@ -388,14 +407,19 @@ def render_page(template: string.Template, route_id: str, name: str, src: Source
     facts = derive_facts(route_id, src)
     places = src.places.get(route_id, {})
     named = f", {name}" if name else ""
-    title = f"SEPTA Route {route_id} {vehicle.title()} Tracker: Live Map{named} | BusNeighbor"
+    former = former_id(route_id, name, src.aliases)
+    was = f" (formerly {former})" if former else ""
+    title = f"SEPTA Route {route_id}{was} {vehicle.title()} Tracker: Live Map{named} | BusNeighbor"
     url = f"{SITE}/route/{route_id}"
-    faq = questions(route_id, vehicle, src.refresh_secs)
+    faq = questions(route_id, vehicle, src.refresh_secs, former)
     subtitle = name.replace(" to ", " – ") if name else ""
+    if former:
+        subtitle = f"{subtitle} · formerly Route {former}" if subtitle else f"Formerly Route {former}"
     data = data if data is not None else live_data(route_id, vehicle, src)
     return template.substitute(
         title=html.escape(title),
-        description=html.escape(description_text(route_id, vehicle, facts, src.refresh_secs)),
+        description=html.escape(description_text(route_id, vehicle, facts, src.refresh_secs,
+                                                 former)),
         url=url,
         go_url=f"{SITE}/go?routes={route_id}",
         route_id=route_id,
@@ -415,7 +439,8 @@ def render_page(template: string.Template, route_id: str, name: str, src: Source
 
 def build(meta: dict, shapes: dict, names: dict, output_dir: Path, only: list[str] | None,
           places: dict, stops: dict, live_data_dir: Path | None = None,
-          refresh_secs: int = MIN_ADVERTISED_REFRESH_SECS) -> tuple[list[str], Sources]:
+          refresh_secs: int = MIN_ADVERTISED_REFRESH_SECS,
+          aliases: dict | None = None) -> tuple[list[str], Sources]:
     offered = offered_routes(meta)
     routes = [r for r in offered if r not in SHUTTLES]
     if only:
@@ -432,6 +457,7 @@ def build(meta: dict, shapes: dict, names: dict, output_dir: Path, only: list[st
         built=frozenset(routes),
         directions=meta.get("directions", {}),
         refresh_secs=refresh_secs,
+        aliases=former_ids(aliases or {}),
     )
     # Shared pieces (header, live section, footer) first, then the per-route values.
     source = build_site.expand_includes(TEMPLATE.read_text(encoding="utf-8"))
@@ -454,8 +480,11 @@ def index_entry(route_id: str, name: str, src: Sources) -> str:
     streets = facts_lib.main_streets(src.shapes.get(route_id, []), src.stops)
     along = (f'<span class="index-streets">Along {join_list([html.escape(s) for s in streets])}</span>'
              if streets else "")
+    former = former_id(route_id, name, src.aliases)
+    was = f' <span class="index-former">(formerly {html.escape(former)})</span>' if former else ""
     return (f'<li><a href="/route/{route_id}"><span class="route-tag">{html.escape(route_id)}</span> '
-            f'<span class="index-name">{html.escape(name or f"Route {route_id}")}</span></a>{along}</li>')
+            f'<span class="index-name">{html.escape(name or f"Route {route_id}")}</span>{was}</a>'
+            f'{along}</li>')
 
 
 def index_structured_data() -> str:
@@ -507,6 +536,11 @@ def apply_name_overrides(names: dict, overrides: dict) -> dict:
     return named
 
 
+def former_ids(aliases: dict) -> dict:
+    """route_aliases.json's routes as route id -> former ids."""
+    return {route_id: list(entry["former"]) for route_id, entry in aliases.get("routes", {}).items()}
+
+
 def _load(path: str) -> dict:
     with open(path, encoding="utf-8") as handle:
         return json.load(handle)
@@ -521,6 +555,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--stops", required=True, help="route_stops.json")
     parser.add_argument("--places", default=str(PLACES))
     parser.add_argument("--name-overrides", default=str(NAME_OVERRIDES))
+    parser.add_argument("--aliases", default=str(ALIASES),
+                        help="route_aliases.json, the numbers renamed routes used to have")
     parser.add_argument("--live-config", default=str(LIVE_CONFIG),
                         help="live-config.json, for the refresh the page text states")
     parser.add_argument("--live-data-dir", help="also write each route's live data here")
@@ -534,7 +570,7 @@ def main(argv: list[str] | None = None) -> int:
     written, src = build(_load(args.meta), shapes, names, Path(args.output_dir), only,
                          _load(args.places), _load(args.stops),
                          Path(args.live_data_dir) if args.live_data_dir else None,
-                         advertised_refresh_secs(Path(args.live_config)))
+                         advertised_refresh_secs(Path(args.live_config)), _load(args.aliases))
     print(f"wrote {len(written)} route pages")
     if args.index:
         build_index(written, names, src, Path(args.index))

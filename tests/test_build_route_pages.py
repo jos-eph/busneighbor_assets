@@ -479,5 +479,88 @@ class IndexAndSitemapTest(unittest.TestCase):
         xml = (self.out / "site" / "sitemap.xml").read_text(encoding="utf-8")
         self.assertIn("<loc>https://bus.dydx.org/route/47</loc><lastmod>2026-11-14</lastmod>", xml)
 
+
+class AliasTest(unittest.TestCase):
+    ALIASES = {"v": 1, "routes": {"T1": {"former": ["10"]}, "47": {"former": ["99"]}}}
+
+    def build(self, aliases, names=NAMES):
+        out = Path(tempfile.mkdtemp())
+        routes, src = build_route_pages.build(META, SHAPES, names, out, None, PLACES, STOPS,
+                                              aliases=aliases)
+        return out, routes, src
+
+    def test_aliased_page(self):
+        out, _, _ = self.build(self.ALIASES, {**NAMES, "T1": "13th St to 63rd-Malvern"})
+        page = (out / "T1.html").read_text(encoding="utf-8")
+        title = re.search(r"<title>([^<]*)</title>", page).group(1)
+        self.assertTrue(title.startswith("SEPTA Route T1 (formerly 10) Trolley Tracker: Live Map"))
+        self.assertIn('<p class="route-sub">13th St – 63rd-Malvern · formerly Route 10</p>', page)
+        description = re.search(r'<meta name="description" content="([^"]*)">', page).group(1)
+        self.assertTrue(description.startswith(
+            "Where&#x27;s the Route T1 trolley right now? Formerly Route 10. Track"), description)
+        self.assertIn("<summary>Is Route T1 the old Route 10?</summary><p>Yes. Route T1 used to be "
+                      "Route 10. BusNeighbor uses the name the agency uses now, T1.</p>", page)
+        faq = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', page,
+                                   re.S).group(1).replace("<\\/", "</"))
+        questions = [q["name"] for g in faq["@graph"] if g["@type"] == "FAQPage"
+                     for q in g["mainEntity"]]
+        self.assertIn("Is Route T1 the old Route 10?", questions)
+
+    def test_no_name_still_says_formerly(self):
+        out, _, _ = self.build(self.ALIASES)
+        self.assertIn('<p class="route-sub">Formerly Route 10</p>',
+                      (out / "T1.html").read_text(encoding="utf-8"))
+
+    def test_name_that_already_says_it_gets_no_alias(self):
+        names = {**NAMES, "47": "Whitman Plaza to 5th-Godfrey (Route 99)"}
+        with_alias, _, _ = self.build(self.ALIASES, names)
+        without, _, _ = self.build({}, names)
+        self.assertEqual((with_alias / "47.html").read_bytes(), (without / "47.html").read_bytes())
+
+    def test_routes_without_an_alias_are_unchanged(self):
+        with_alias, _, _ = self.build({"routes": {"T1": {"former": ["10"]}}})
+        without, _, _ = self.build({})
+        for route in ("47", "23", "310"):
+            self.assertEqual((with_alias / f"{route}.html").read_bytes(),
+                             (without / f"{route}.html").read_bytes(), route)
+
+    def test_description_keeps_the_alias_over_the_ends(self):
+        facts = build_route_pages.Facts(ends=("A" * 40, "B" * 40), streets=[], centers=[],
+                                        rail=[], connections=[], stop_lists=[])
+        text = build_route_pages.description_text("T5", "trolley", facts, former="36")
+        self.assertIn("Formerly Route 36.", text)
+        self.assertNotIn("between", text)
+        self.assertLessEqual(len(text), build_route_pages.MAX_DESCRIPTION)
+
+    def test_index_shows_the_former_number(self):
+        out, routes, src = self.build(self.ALIASES)
+        path = out / "routes.html"
+        build_route_pages.build_index(routes, NAMES, src, path)
+        page = path.read_text(encoding="utf-8")
+        self.assertIn('>Route T1</span> <span class="index-former">(formerly 10)</span></a>', page)
+        self.assertEqual(page.count("index-former"), 2)
+
+    def test_shipped_aliases(self):
+        """With the real file, every alias sits early in its title and every description fits."""
+        aliases = json.loads(build_route_pages.ALIASES.read_text(encoding="utf-8"))
+        ids = list(aliases["routes"])
+        meta = {"buses": {"route_list": ids}, "realtime": {"overrides": {}}}
+        names = {r: "Somewhere Long Transit Center to Another Long Transit Center" for r in ids}
+        out = Path(tempfile.mkdtemp())
+        build_route_pages.build(meta, {"routes": {}}, names, out, None, {"routes": {}},
+                                {"stops": {}}, aliases=aliases)
+        for route_id, entry in aliases["routes"].items():
+            self.assertTrue(entry["source"].startswith("https://"), route_id)
+            self.assertNotIn(entry["former"][0], ids, route_id)  # no collision with a current id
+            page = (out / f"{route_id}.html").read_text(encoding="utf-8")
+            title = html.unescape(re.search(r"<title>([^<]*)</title>", page).group(1))
+            alias = f"(formerly {entry['former'][0]})"
+            self.assertIn(alias, title)
+            self.assertLess(title.index(alias) + len(alias), 60, route_id)
+            description = html.unescape(
+                re.search(r'<meta name="description" content="([^"]*)">', page).group(1))
+            self.assertLessEqual(len(description), build_route_pages.MAX_DESCRIPTION, route_id)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -26,6 +26,8 @@ on:
       - 'build_route_pages.py'
       - 'route_facts.py'
       - 'route_places.json'
+      - 'route_aliases.json'
+      - 'route_name_overrides.json'
       - 'build_site.py'
       - 'partials/**'
       - 'route.css'
