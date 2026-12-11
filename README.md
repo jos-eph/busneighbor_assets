@@ -5,8 +5,9 @@ Assets for BusNeighbor.
 ## septameta.json
 
 The SEPTA route list and feed window BusNeighbor reads at runtime, rebuilt
-weekly by [`.github/workflows/release-septa-meta.yml`](.github/workflows/release-septa-meta.yml)
-from SEPTA's [public GTFS bundle](https://www3.septa.org/developer/gtfs_public.zip).
+by [`.github/workflows/release-septa-meta.yml`](.github/workflows/release-septa-meta.yml)
+from SEPTA's [public GTFS bundle](https://www3.septa.org/developer/gtfs_public.zip)
+whenever a daily check finds the bundle changed.
 
 Latest:
 
@@ -15,8 +16,10 @@ https://github.com/jos-eph/busneighbor_assets/releases/download/current/septamet
 ```
 
 Dated releases (`septameta-<feed_start_date>`) carry the same document under
-`septameta_<feed_start_date>.json` for consumers that want to pin. Every asset
-ships a `.sha256` sidecar in `sha256sum -c` format.
+`septameta_<feed_start_date>.json` for consumers that want to pin, with that
+build's `septashapes_<feed_start_date>.json` and
+`route_stops_<feed_start_date>.json`, so lines and stops stay available after a
+feed ends. Every asset ships a `.sha256` sidecar in `sha256sum -c` format.
 
 A build that would stop offering a route the published document offers,
 either by dropping it from `route_list` or by adding it to
@@ -35,7 +38,9 @@ that decision, `plan_septa_release.py` keeps the pending routes, and
 `route_names_<feed_start_date>.json`, which lets a later summary name a route
 that has left the feed.
 
-Only the weekly workflow writes the `current` release, and only from `main`:
+The workflow checks daily and builds only when the bundle's `ETag` or
+`Last-Modified` differs from what `current`'s `septa_source.txt` recorded.
+Only that workflow writes the `current` release, and only from `main`:
 its job runs in the `septameta-release` environment, which holds the
 `RELEASE_SEPTA_META_ENABLED` kill switch and deploys from `main` alone.
 
@@ -111,7 +116,7 @@ covers it.
 
 ## septashapes.json
 
-The regular line of every bus route, per direction, built by the same weekly
+The regular line of every bus route, per direction, built by the same release
 workflow from the same bundle and published to the same `current` release:
 
 ```
@@ -146,7 +151,7 @@ when absent), and `stops` follows `route_stops.txt` order. Routes are in
 
 The schema is a contract: any change bumps `v`, and readers reject a `v` they
 don't know. A build is published only when it differs from the live copy
-apart from `generated`. There is no dated release.
+apart from `generated`. Dated releases keep a copy.
 
 `python build_septa_shapes.py --gtfs-zip <bundle>` builds it locally. The
 `Build check` workflow builds both documents for a pull request that touches
@@ -168,8 +173,8 @@ pages. Same workflow, same bundle, same `current` release:
 
 `stops` covers every id in `route_stops.txt` that `stops.txt` defines (the feed
 lists a few it doesn't), with names as the feed writes them. `rail_stations` comes from the bundle's Regional Rail feed. The file has
-no build time, so it is published only when its bytes change. There is no
-dated release. `python build_route_stops.py --gtfs-zip <bundle>` builds it
+no build time, so it is published only when its bytes change. Dated releases
+keep a copy. `python build_route_stops.py --gtfs-zip <bundle>` builds it
 locally.
 
 ## Real-time coverage sampling
@@ -378,7 +383,7 @@ rather than a hand-rolled wire-format reader, and anything that grows a second
 
 | Workflow | Cadence | Permissions | Dependencies |
 | --- | --- | --- | --- |
-| `release-septa-meta` | weekly | `contents: write` | none |
+| `release-septa-meta` | daily check | `contents: write` | none |
 | `sample-realtime-coverage` | 8× daily | `contents: read`; `publish-*` jobs `contents: write` | `requirements.txt`, except `publish-*` |
 | `aggregate-realtime-coverage` | daily | `contents: write` | none |
 
