@@ -874,3 +874,26 @@ details > :not(summary) {
     animation: none !important;
   }
 }
+
+/* Share buttons and what they say */
+.live-share-status {
+  margin: 0 0 8px;
+  font-size: 0.9375rem;
+}
+
+.live-share-status:empty {
+  margin: 0;
+}
+
+.live-share-field {
+  width: 100%;
+  max-width: 28rem;
+  min-height: var(--tap);
+  margin-top: 4px;
+  padding: 0 10px;
+  border: 2px solid var(--text-muted);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}

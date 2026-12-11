@@ -19,6 +19,7 @@ on:
       - 'routelink.js'
       - 'routeqr.js'
       - 'routefind.js'
+      - 'share.js'
       - '404.html'
       - 'vendor/**'
       - 'routelink.css'
@@ -108,7 +109,7 @@ jobs:
           cp style.css robots.txt sitemap.xml _site/
           # Bing Webmaster Tools site verification.
           cp BingSiteAuth.xml _site/
-          cp routelink.js routeqr.js routelink.css routepage.css routefind.js _site/
+          cp routelink.js routeqr.js routelink.css routepage.css routefind.js share.js _site/
           # Route pages and shared links: the live list, its map, and the settings they read.
           cp route.css gtfsrt.js livesettings.js livelist.js livelocate.js livemap_model.js livemap.js livepage.js routepage.js gopage.js live-config.json map_fonts.css _site/
           cp -r map_styles fonts _site/

@@ -27,6 +27,9 @@ PAGE_VALUES = {
         "map_label": "Map of the link's routes.",
         "live_plural": "buses",
         "tracked": '<div class="live-tracked"></div>\n      ',
+        "share_page": '<button type="button" class="button live-share" data-share="go" hidden>'
+                      'Share this link</button>\n        ',
+        "share_bus": "",
     },
 }
 

@@ -81,7 +81,7 @@ ROUTE_PAGE_SOURCES = (
     "route_aliases.json", "route_name_overrides.json", "route_places.json", "partials",
     "route.css", "routepage.css", "gtfsrt.js", "livesettings.js", "livelist.js", "livelocate.js",
     "livemap_model.js", "livemap.js", "livepage.js", "routepage.js", "live-config.json",
-    "routefind.js",
+    "routefind.js", "share.js", "routelink.js",
 )
 FIXED_PAGE_SOURCES = {
     f"{SITE}/": ("index.html", "partials", "style.css", "routefind.js"),
@@ -445,6 +445,10 @@ def render_page(template: string.Template, route_id: str, name: str, src: Source
         map_label=f"Map of Route {route_id}.",
         live_plural=plural(vehicle),
         tracked="",
+        share_page=('<button type="button" class="button live-share" data-share="route" hidden>'
+                    'Share this route</button>\n        '),
+        share_bus=(f'<button type="button" class="button live-share" data-share="bus" hidden>'
+                   f'Share this {vehicle}</button>\n        '),
         about=about_text(route_id, vehicle, facts, places),
         details=about_details(route_id, facts, places, src.built),
         questions=questions_html(faq),

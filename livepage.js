@@ -5,6 +5,7 @@
 import { mountLiveList } from './livelist.js';
 import { mountShowMe } from './livelocate.js';
 import { loadLiveSettings } from './livesettings.js';
+import { mountShareButtons } from './share.js';
 
 const MAP_MODULE_URL = '/livemap.js';
 const SHOW = 'Show map';
@@ -37,6 +38,14 @@ export async function initLiveSection(section, data, overrides = {}) {
     ...overrides,
   });
   wireMap(section, data, liveList);
+  // Whichever share buttons the page has: a route page's, or a shared link's (its routes and
+  // buses are already checked against the route list).
+  mountShareButtons(section, {
+    routeId: data.routes.length === 1 ? data.routes[0] : null,
+    goModel: { routes: data.routes, track: data.track ?? [], title: section.ownerDocument.title },
+    liveList,
+    vehicleNoun: data.vehicleNoun,
+  });
   return liveList;
 }
 
