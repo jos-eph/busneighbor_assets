@@ -79,7 +79,7 @@ class RenderTest(unittest.TestCase):
 
     def _render(self, **overrides):
         arguments = dict(
-            version="v202611010",
+            version="v202611010", start_date="20261101",
             new_names={"FOX_BUS": "Fox Chase Line Shuttle"},
             previous_names={"FXCB": "Fox Chase Line Shuttle"},
             coverage=COVERAGE, pending=["FXCB"])
@@ -88,8 +88,8 @@ class RenderTest(unittest.TestCase):
 
     def test_nothing_changed_renders_nothing(self):
         self.assertEqual(report.render(
-            [], version="v1", new_names={}, previous_names={},
-            coverage=None, pending=[]), "")
+            [], version="v1", start_date="20261101", new_names={},
+            previous_names={}, coverage=None, pending=[]), "")
 
     def test_rows_carry_name_sightings_and_rename_hint(self):
         text = self._render()
@@ -103,8 +103,8 @@ class RenderTest(unittest.TestCase):
 
     def test_seen_route_shows_its_days(self):
         text = report.render(
-            [("2", report.REMOVED)], version="v1", new_names={},
-            previous_names={}, coverage=COVERAGE, pending=["2"])
+            [("2", report.REMOVED)], version="v1", start_date="20261101",
+            new_names={}, previous_names={}, coverage=COVERAGE, pending=["2"])
         self.assertIn("| 2 | Removed | unknown | 13 of 16 days |  |", text)
 
     def test_missing_names_and_coverage_show_unknown(self):
@@ -124,6 +124,28 @@ class RenderTest(unittest.TestCase):
 
     def test_nothing_pending_has_no_waiting_line(self):
         self.assertNotIn("Waiting", self._render(pending=[]))
+
+    def test_a_waiting_removal_says_when_the_schedule_starts(self):
+        self.assertIn("**Don't approve before Sunday, November 1, 2026,** "
+                      "when this schedule starts.", self._render())
+
+    def test_nothing_pending_has_no_start_date_warning(self):
+        self.assertNotIn("Don't approve", self._render(pending=[]))
+
+    def test_a_route_joining_the_no_vehicle_list_has_no_start_date_warning(self):
+        # Its vehicles stopped reporting; no schedule change is involved.
+        text = report.render(
+            [("2", report.HIDDEN), ("FXCB", report.REMOVED)], version="v1",
+            start_date="20261101", new_names={}, previous_names={},
+            coverage=None, pending=["2"])
+        self.assertIn("**Waiting for approval:** 2.", text)
+        self.assertNotIn("Don't approve", text)
+
+    def test_an_unreadable_start_date_still_warns(self):
+        for start_date in (report.UNKNOWN, "", None):
+            with self.subTest(start_date=start_date):
+                self.assertIn("**Don't approve before this schedule starts.**",
+                              self._render(start_date=start_date))
 
     def test_pipe_in_a_name_does_not_break_the_table(self):
         text = self._render(previous_names={"FXCB": "A | B"})
@@ -168,6 +190,7 @@ class MainTest(unittest.TestCase):
                 text = handle.read()
             self.assertIn("| FXCB | Removed |", text)
             self.assertIn("| unknown |", text)
+            self.assertIn("Don't approve before Sunday, November 1, 2026", text)
 
 
 if __name__ == "__main__":

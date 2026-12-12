@@ -27,9 +27,10 @@ either by dropping it from `route_list` or by adding it to
 published with those routes kept, so the rest of the feed is not held back.
 The run pauses in the `septameta-removals` environment and its summary lists
 each change: the route's name, how often the vehicle feed has carried it, and
-whether it looks like a rename. Approving the run publishes the build exactly
-as it was made. A later run that finds the same removal waiting does not ask
-again.
+whether it looks like a rename. It also gives the date the schedule starts;
+wait until then, because the routes may still be running. Approving the run
+publishes the build exactly as it was made. A later run that finds the same
+removal waiting does not ask again.
 
 The build is compared against both the live copy and the newest dated release,
 and is refused outright when neither can be read. `check_septa_meta.py` makes

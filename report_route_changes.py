@@ -15,6 +15,7 @@ Stdlib only, like the rest of the release workflow.
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import sys
 
@@ -64,9 +65,22 @@ def same_name(name: str | None, others: dict[str, str | None]) -> list[str]:
             if other and other.casefold() == name.casefold()]
 
 
+def start_date_warning(start_date: str | None) -> str:
+    """Why a removal should wait: a schedule is published before it starts."""
+    try:
+        start = datetime.datetime.strptime(str(start_date), "%Y%m%d")
+    except ValueError:
+        when = "**Don't approve before this schedule starts.**"
+    else:
+        when = (f"**Don't approve before {start:%A, %B} {start.day}, "
+                f"{start.year},** when this schedule starts.")
+    return f"{when} Until then, the routes it removes may still be running."
+
+
 def render(changes: list[tuple[str, str]], *, version: str,
-           new_names: dict[str, str], previous_names: dict[str, str],
-           coverage: dict | None, pending: list[str]) -> str:
+           start_date: str | None, new_names: dict[str, str],
+           previous_names: dict[str, str], coverage: dict | None,
+           pending: list[str]) -> str:
     """The Markdown report; empty when nothing changed."""
     if not changes:
         return ""
@@ -83,6 +97,8 @@ def render(changes: list[tuple[str, str]], *, version: str,
             "this build is published, and these routes stay listed until "
             "the removal is approved. Riders who saved a removed route lose "
             "it from their selection once it is.", ""]
+        if any(kind == REMOVED and r in pending for r, kind in changes):
+            lines += [start_date_warning(start_date), ""]
     lines += ["| Route | Change | Name | Seen with vehicles | Note |",
               "|---|---|---|---|---|"]
     for route_id, kind in changes:
@@ -144,8 +160,10 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError:
         # check_septa_meta.py reports a candidate the app would reject.
         changes = []
+    meta = candidate.get("meta", {})
     report = render(
-        changes, version=candidate.get("meta", {}).get("version", UNKNOWN),
+        changes, version=meta.get("version", UNKNOWN),
+        start_date=meta.get("start_date"),
         new_names=new_names, previous_names=previous_names,
         coverage=_load_optional(args.coverage),
         pending=sorted(check_septa_meta.parse_approval(args.pending)))
