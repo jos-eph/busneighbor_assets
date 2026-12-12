@@ -228,6 +228,10 @@ runs every day after the other files are out, and rebuilds when the published co
 is missing or behind `septameta.json`. It fails if it can't read the published
 copy, which supplies the earlier schedules.
 
+Each coverage sample also checks the published file against the live buses, with
+`check_trip_coverage.py`. The run fails if under 90% of the buses that have a trip
+are in it.
+
 `headsign_overrides.json` corrects misspelled signs. Each key is the sign exactly
 as published. The build prints a notice when the feed no longer has it.
 

@@ -23,6 +23,9 @@ name: Sample real-time coverage
 #     static GTFS bundle, downloaded once per UTC day and cached. Day files
 #     left from the earlier JSON format are moved to CSV on the next run.
 #   * Both archives delete day files older than 50 days.
+#   * Each run also checks that live buses still match the published
+#     septatrips.json. Under 90%, the trip-destinations job fails. The samples
+#     and archives don't wait for it.
 #   * Artifacts expire after 2 days. The aggregator reads the previous UTC day,
 #     so 1 day would expire them roughly half an hour before it runs.
 #   * This is the only workflow in the repository that installs a third-party
@@ -274,3 +277,34 @@ jobs:
             merge_vehicle_positions.py snapshot/positions.json "${DAY}" 50 \
             "SEPTA vehicle positions from each coverage sample, one septapositions_<YYYY-MM-DD>.csv per UTC day, one row per vehicle per sample, kept for 50 days. Columns are described in the repository README. Internal archive, NOT a consumer API." \
             csv
+
+  trip-destinations:
+    # Fails when live buses stop matching the published septatrips.json, so a bad
+    # schedule change is noticed within hours. A job of its own: the sample and the
+    # archives never wait for it, and it changes nothing.
+    needs: sample
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Download positions
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: positions-${{ github.run_id }}-${{ github.run_attempt }}
+          path: snapshot
+
+      - name: Download the published septatrips.json
+        run: |
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors \
+            --output septatrips.json \
+            "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/current/septatrips.json"
+
+      - name: Compare
+        run: python check_trip_coverage.py --positions snapshot/positions.json --trips septatrips.json
