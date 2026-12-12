@@ -224,6 +224,25 @@ class TestDays(BuildTestCase):
         feed = self.schedule(make_feed(calendar=calendar))
         self.assertEqual({len(pattern) for pattern in feed["days"]}, {21})
 
+    def assert_kept_with_no_days(self, trips_kwargs):
+        feed = self.schedule(make_feed(
+            TRIPS + [("300", 0, "IDLE", "Independence", "s3")], **trips_kwargs))
+        independence = End("45", 0, "Independence", "s3", STOPS["s3"])
+        self.assertEqual(build_septa_trips.ends_by_trip(feed)[300], independence)
+        self.assertFalse(build_septa_trips.trips_by_day(feed)[independence])
+        self.assertIn("1 of 106 trips don't run", self.stderr.getvalue())
+
+    def test_a_trip_that_runs_only_after_the_schedule_ends(self):
+        # June 2026's schedule ended on the 27th and listed trips for July 4.
+        self.assert_kept_with_no_days({"exceptions": [("IDLE", "20270110", "1")]})
+
+    def test_a_trip_whose_service_has_no_days_switched_on(self):
+        # Common: standby buses for a Metro line are listed this way.
+        self.assert_kept_with_no_days({"calendar": {**CALENDAR, "IDLE": (START, END, "0000000")}})
+
+    def test_a_trip_whose_service_is_not_in_the_calendar(self):
+        self.assert_kept_with_no_days({})
+
 
 class TestUnusableTrips(BuildTestCase):
     def assert_left_out(self, trip_id, **kwargs):
@@ -266,8 +285,10 @@ class TestBadFeeds(BuildTestCase):
             with self.subTest(name=name):
                 self.assert_fails(f"has no {name}", leave_out=[name])
 
-    def test_a_trip_that_never_runs(self):
-        self.assert_fails("never runs", [("1", 0, "UNKNOWN", "Navy Yard", "s1")])
+    def test_a_calendar_with_most_days_switched_off(self):
+        calendar = {**CALENDAR, "WK": (START, END, "0000000")}
+        trips = [(str(n), 0, "WK", "Navy Yard", "s1") for n in range(1, 41)]
+        self.assert_fails("possibly broken calendar", trips, calendar=calendar)
 
     def test_an_unknown_exception_type(self):
         self.assert_fails("exception_type", exceptions=[("WK", START, "3")])
