@@ -466,14 +466,10 @@ def still_needed(schedules: list[dict], first_day: str, today: str) -> list[dict
     return [each for each in others if each["first_day"] > today] + started[-1:]
 
 
-def load_published(path: str) -> dict | None:
+def load_published(path: str) -> dict:
     """The last published copy. Anything wrong with it fails the build, since
     building without it would drop the earlier schedules."""
     document = build_septa_meta._load_json_object(path, "previous")
-    if document.get("v") == 1 and len(document.get("feeds") or []) == 1:
-        # The first format was only ever published with one schedule, the one
-        # being rebuilt, so it has no earlier ones to carry over.
-        return None
     if document.get("v") != SCHEMA_VERSION or not document.get("schedules"):
         raise ValueError(f"previous file {path} has v {document.get('v')!r} "
                          f"and {len(document.get('schedules') or [])} schedules")

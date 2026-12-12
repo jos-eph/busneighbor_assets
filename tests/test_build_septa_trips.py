@@ -585,19 +585,12 @@ class TestMain(BuildTestCase):
             "not an object": self.write("b.json", "[]"),
             "unknown version": self.write("c.json", {"v": 3, "schedules": [{}]}),
             "no schedules": self.write("d.json", {"v": 2, "schedules": []}),
-            "several schedules in the first format": self.write("e.json", {"v": 1, "feeds": [{}, {}]}),
         }
         for what, previous in unusable.items():
             with self.subTest(what):
                 with self.assertRaises(ValueError):
                     self.run_main("--gtfs-zip", bundle, "--previous", previous)
                 self.assertFalse(os.path.exists(os.path.join(self.out, "septatrips.json")))
-
-    def test_the_first_format_has_nothing_to_carry_over(self):
-        bundle = self.write("bus.zip", make_feed())
-        previous = self.write("previous.json", {"v": 1, "feeds": [{}]})
-        self.assertEqual(self.run_main("--gtfs-zip", bundle, "--previous", previous), 0)
-        self.assertEqual(len(self.output()["schedules"]), 1)
 
     def test_compare_ignores_generated(self):
         a = self.write("a.json", {"v": 2, "generated": "a", "schedules": []})
