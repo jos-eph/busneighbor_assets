@@ -46,6 +46,11 @@ OUTPUT_NAME = "septatrips.json"
 # A few unusable trips shouldn't hold up the rest. More means a broken feed.
 MAX_UNUSABLE_SHARE = 0.01
 
+# Some trips never run during their schedule: standby buses for a Metro line,
+# or a holiday just after it ends. Usually that's under 5% of trips, and 17% at
+# most in the year to December 2026. More means a broken calendar.
+MAX_IDLE_SHARE = 0.25
+
 # SEPTA's service dates are local ones.
 SERVICE_TIME_ZONE = ZoneInfo("America/New_York")
 
@@ -140,11 +145,8 @@ def _end_of(row: dict, stop: str | None, stop_names: dict[str, str]) -> End | No
     return End(route, int(direction), sign, stop, stop_names.get(stop, ""))
 
 
-def _day_pattern(days: set[date], span: list[date], trip_id: str) -> str:
-    pattern = "".join("1" if day in days else "0" for day in span)
-    if "1" not in pattern:
-        raise ValueError(f"trip {trip_id} never runs between {span[0]} and {span[-1]}")
-    return pattern
+def _day_pattern(days: set[date], span: list[date]) -> str:
+    return "".join("1" if day in days else "0" for day in span)
 
 
 def read_trips(feed: zipfile.ZipFile, span: list[date]) -> dict[int, Trip]:
@@ -161,8 +163,9 @@ def read_trips(feed: zipfile.ZipFile, span: list[date]) -> dict[int, Trip]:
             unusable += 1
             continue
         days = services.get(row["service_id"], set())
-        trips[number] = Trip(end, _day_pattern(days, span, trip_id))
+        trips[number] = Trip(end, _day_pattern(days, span))
     _check_unusable(unusable, unusable + len(trips))
+    _check_idle(sum("1" not in trip.days for trip in trips.values()), len(trips))
     return trips
 
 
@@ -175,6 +178,17 @@ def _check_unusable(unusable: int, total: int) -> None:
         raise ValueError(
             f"{unusable} of {total} trips have no stops, sign, or direction; "
             "refusing to publish a possibly broken feed"
+        )
+
+
+def _check_idle(idle: int, total: int) -> None:
+    if not idle:
+        return
+    print(f"{idle} of {total} trips don't run during the schedule", file=sys.stderr)
+    if idle > total * MAX_IDLE_SHARE:
+        raise ValueError(
+            f"{idle} of {total} trips don't run during the schedule; "
+            "refusing to publish a possibly broken calendar"
         )
 
 
@@ -251,10 +265,10 @@ def check_packed(feed: dict, trips: dict[int, Trip]) -> None:
     for end, entry in _ends(feed):
         if sum(count for _, count in entry["days"]) != len(entry["trips"]):
             raise ValueError(f"{end} has day counts that don't add up to its trips")
-    expected: dict[End, collections.Counter] = collections.defaultdict(collections.Counter)
+    expected = {trip.end: collections.Counter() for trip in trips.values()}
     for trip in trips.values():
         expected[trip.end].update(p for p, runs in enumerate(trip.days) if runs == "1")
-    if trips_by_day(feed) != dict(expected):
+    if trips_by_day(feed) != expected:
         raise ValueError(f"{feed['gtfs_version']} does not decode to the same days")
 
 
