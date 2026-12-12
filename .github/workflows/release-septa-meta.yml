@@ -30,6 +30,9 @@ name: Release SEPTA meta
 #   * route_stops.json (stop names and positions, for the route pages) goes
 #     to `current` under the same gates as route_names.json, whenever its
 #     bytes differ from the published copy.
+#   * septatrips.json (where each trip ends) goes to `current` from the trips
+#     job, which runs every day, after the others, and publishes under the same
+#     switch. Its failure never holds up the files above.
 #   * A dated release also keeps that build's septashapes_<date>.json and
 #     route_stops_<date>.json, so a later build can compare against the lines
 #     and stops of a feed that has ended.
@@ -782,3 +785,105 @@ jobs:
               echo "Attached ${OUT##*/} to ${NEW}." | tee -a "$GITHUB_STEP_SUMMARY"
             fi
           done
+
+  trips:
+    # Builds septatrips.json (where each trip ends) and puts it on `current`. A job of its
+    # own, after the others publish, so a failure here never holds up the files that older
+    # app versions read. Runs every day, even when the release job is skipped, so a failure
+    # is retried the next day rather than at the next schedule.
+    needs: release
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: septameta-release   # holds the kill switch
+    permissions:
+      contents: write   # upload to `current`
+    concurrency:
+      group: release-septa-trips
+      cancel-in-progress: false
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Decide whether to build
+        id: plan
+        # The published copy also supplies the earlier schedules, so failing to fetch
+        # it fails the job. Building without it would drop them.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_RESULT: ${{ needs.release.result }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/published
+          ASSETS="$(gh release view current --repo "${GITHUB_REPOSITORY}" \
+            --json assets --jq '.assets[].name')"
+          gh release download current --repo "${GITHUB_REPOSITORY}" \
+            --pattern septameta.json --dir /tmp/published --clobber
+          PREVIOUS=""
+          BUILD=true
+          if grep -Fxq septatrips.json <<< "${ASSETS}"; then
+            PREVIOUS=/tmp/published/septatrips.json
+            gh release download current --repo "${GITHUB_REPOSITORY}" \
+              --pattern septatrips.json --dir /tmp/published --clobber
+            if [ "${RELEASE_RESULT}" = "skipped" ] && python build_septa_trips.py \
+                 --is-current "${PREVIOUS}" /tmp/published/septameta.json; then
+              BUILD=false
+              echo "::notice::septatrips.json already covers the current schedule."
+            fi
+          fi
+          echo "build=${BUILD}" >> "$GITHUB_OUTPUT"
+          echo "previous=${PREVIOUS}" >> "$GITHUB_OUTPUT"
+
+      - name: Build septatrips.json
+        if: steps.plan.outputs.build == 'true'
+        env:
+          PREVIOUS: ${{ steps.plan.outputs.previous }}
+        run: |
+          set -euo pipefail
+          ARGS=(--source-url "${SOURCE_URL}" --output-dir ./out)
+          if [ -n "${PREVIOUS}" ]; then
+            ARGS+=(--previous "${PREVIOUS}")
+          fi
+          python build_septa_trips.py "${ARGS[@]}"
+
+      - name: Upload build artifact
+        if: steps.plan.outputs.build == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: septatrips
+          path: ./out/septatrips.json
+          retention-days: 14
+
+      - name: Publish septatrips.json to 'current'
+        if: steps.plan.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_PUSH_RELEASE: ${{ inputs.push_release }}
+          INPUT_REHEARSE: ${{ inputs.rehearse_approval }}
+          KILL_SWITCH: ${{ vars.RELEASE_SEPTA_META_ENABLED }}
+          PREVIOUS: ${{ steps.plan.outputs.previous }}
+        run: |
+          set -euo pipefail
+          if [ "${KILL_SWITCH}" != "true" ]; then
+            echo "::notice::Not publishing septatrips.json: RELEASE_SEPTA_META_ENABLED is not 'true'."
+            exit 0
+          fi
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ] \
+               && { [ "${INPUT_PUSH_RELEASE}" != "true" ] || [ "${INPUT_REHEARSE}" = "true" ]; }; then
+            echo "::notice::Not publishing septatrips.json: build-only run."
+            exit 0
+          fi
+          if [ -n "${PREVIOUS}" ] && python build_septa_trips.py \
+               --compare "${PREVIOUS}" ./out/septatrips.json; then
+            echo "::notice::septatrips.json is identical to the published copy apart from its generated time."
+            exit 0
+          fi
+          (cd ./out && sha256sum septatrips.json > septatrips.json.sha256)
+          gh release upload current --clobber --repo "${GITHUB_REPOSITORY}" \
+            ./out/septatrips.json ./out/septatrips.json.sha256

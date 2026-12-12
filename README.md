@@ -223,6 +223,11 @@ The format is a promise to app versions already installed. Adding a field is
 fine, so readers must ignore fields they don't know. Anything incompatible goes
 in a new file, with this one still published.
 
+The release workflow's `trips` job publishes it to the same `current` release. It
+runs every day after the other files are out, and rebuilds when the published copy
+is missing or behind `septameta.json`. It fails if it can't read the published
+copy, which supplies the earlier schedules.
+
 `headsign_overrides.json` corrects misspelled signs. Each key is the sign exactly
 as published. The build prints a notice when the feed no longer has it.
 
