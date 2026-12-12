@@ -177,51 +177,56 @@ not its destination, so the app looks the trip up here:
 
 ```json
 {
-  "v": 1,
-  "generated": "2026-12-12T06:00:00Z",
-  "feeds": [
-    {
-      "gtfs_version": "v202611220",
-      "start": "20261122",
-      "end": "20270220",
-      "days": ["0111011011111...", "1000100100000..."],
-      "routes": {
-        "79": [
-          {
-            "dir": 1,
-            "ends": [
-              {
-                "sign": "29th-Snyder",
-                "stop": "1068",
-                "stop_name": "Snyder Av & 29th St",
-                "days": [[0, 3], [1, 1]],
-                "trips": [868905, 4, 1, 2]
-              }
-            ]
-          }
-        ]
+ "v": 2,
+ "generated": "2026-12-12T06:00:00Z",
+ "schedules": [
+  {
+   "version": "v202611220",
+   "first_day": "2026-11-22",
+   "last_day": "2027-02-20",
+   "calendars": {
+    "saturdays": {"every": ["Sat"]},
+    "sundays_and_holidays": {"every": ["Sun"], "plus": ["2026-11-26", "2026-12-25", "2027-01-01"]},
+    "weekdays_until_dec_18": {"every": ["Mon", "Tue", "Wed", "Thu", "Fri"], "until": "2026-12-18"},
+    "only_dec_5": {"only": ["2026-12-05"]}
+   },
+   "routes": {
+    "79": {
+     "direction_1": [
+      {
+       "sign": "29th-Snyder",
+       "last_stop": {"id": "1068", "name": "Snyder Av & 29th St"},
+       "trip_ids": {"saturdays": "868905-868911, 868914", "only_dec_5": "869001"}
       }
+     ]
     }
-  ]
+   }
+  }
+ ]
 }
 ```
 
-- `sign` is the destination on the bus (`trip_headsign`). `stop` and `stop_name`
-  are the trip's last stop, which can be beyond the place on the sign.
-- `trips` holds the trip ids: the first, then the gap from each one to the next.
-- A schedule's `days` lists each distinct pattern of days once, with one
-  character per day from `start` to `end`: `1` if a trip with that pattern runs.
-  An end's `days` says how many of its trips follow which pattern, by position.
-  Above, three trips follow the first and one follows the second.
-- `ends` starts with the one most trips use.
-- `feeds` holds whole schedules: the one just built, then every other that
+- `calendars` says which days a trip can run. `every` gives its weekdays, for the
+  whole schedule or `from` and `until` the dates given. It skips the `except` dates
+  and adds the `plus` ones. A calendar with no weekly rule lists its days under
+  `only`. The names are only labels, and can change with any build.
+- `school_weekdays` and `school_break_weekdays` are our names for a split SEPTA
+  makes in the weekdays without explaining it. It matches when schools are closed.
+- Each direction (`direction_id`) lists the places its trips end, starting with the
+  one most trips use. `sign` is the destination on the bus (`trip_headsign`).
+  `last_stop` is the trip's last stop, which can be beyond the place on the sign.
+- `trip_ids` lists the trips under the calendar they follow. `868905-868911` is
+  every whole number from the first to the last, both included.
+- `other_trip_ids` appears only where an id isn't a plain whole number. It has the
+  same calendars, with a list of ids under each: `{"saturdays": ["A7", "0101"]}`.
+- `schedules` holds whole schedules: the one just built, then every other that
   hasn't started, and the latest other that has. SEPTA publishes a schedule
   before it starts, and a new season replaces nearly every trip id, so one
-  schedule isn't enough. Pick by `start`, not by position.
+  schedule isn't enough. Pick by `first_day`, not by position.
 
-The format is a promise to app versions already installed. Adding a field is
-fine, so readers must ignore fields they don't know. Anything incompatible goes
-in a new file, with this one still published.
+Once an app release reads the file, its format is a promise to installed
+versions. Adding a field is fine, so readers must ignore fields they don't know.
+Anything incompatible goes in a new file, with this one still published.
 
 The release workflow's `trips` job publishes it to the same `current` release. It
 runs every day after the other files are out, and rebuilds when the published copy

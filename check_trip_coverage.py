@@ -13,30 +13,28 @@ from __future__ import annotations
 
 import argparse
 import collections
-import itertools
 import json
 import sys
+
+from build_septa_trips import SCHEMA_VERSION, unpack
 
 MIN_SHARE = 0.90
 # Too few buses to judge: a feed outage, or the middle of the night.
 MIN_BUSES = 30
 
 
-def scheduled_trips(document: dict) -> dict[int, set[tuple[str, int]]]:
+def scheduled_trips(document: dict) -> dict[str, set[tuple[str, int]]]:
     """trip id -> the (route, direction) pairs it has in any schedule."""
-    if document.get("v") != 1:
+    if document.get("v") != SCHEMA_VERSION:
         raise ValueError(f"unsupported v {document.get('v')!r}")
     trips = collections.defaultdict(set)
-    for feed in document["feeds"]:
-        for route_id, directions in feed["routes"].items():
-            for direction in directions:
-                for end in direction["ends"]:
-                    for trip in itertools.accumulate(end["trips"]):
-                        trips[trip].add((route_id, direction["dir"]))
+    for schedule in document["schedules"]:
+        for trip_id, trip in unpack(schedule).items():
+            trips[trip_id].add((trip.end.route, trip.end.direction))
     return trips
 
 
-def tally(positions: dict, trips: dict[int, set[tuple[str, int]]]) -> tuple[int, dict[str, int]]:
+def tally(positions: dict, trips: dict[str, set[tuple[str, int]]]) -> tuple[int, dict[str, int]]:
     """(buses with a trip, unplaced buses by route)."""
     at = {name: i for i, name in enumerate(positions["fields"])}
     total, unplaced = 0, collections.Counter()
@@ -45,8 +43,7 @@ def tally(positions: dict, trips: dict[int, set[tuple[str, int]]]) -> tuple[int,
         if not trip:
             continue
         total += 1
-        pairs = trips.get(int(trip), ()) if trip.isdigit() else ()
-        if not any(r == route_id and direction in (None, d) for r, d in pairs):
+        if not any(r == route_id and direction in (None, d) for r, d in trips.get(trip, ())):
             unplaced[route_id or "no route"] += 1
     return total, unplaced
 
@@ -66,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"::notice::Only {total} buses have a trip; too few to judge.")
         return 0
     placed = total - sum(unplaced.values())
-    schedules = ", ".join(f"{f['gtfs_version']} from {f['start']}" for f in document["feeds"])
+    schedules = ", ".join(f"{s['version']} from {s['first_day']}" for s in document["schedules"])
     summary = f"{placed} of {total} buses have a destination ({placed / total:.1%}). Schedules: {schedules}."
     if placed / total < MIN_SHARE:
         worst = ", ".join(f"{r} ({n})" for r, n in unplaced.most_common(10))

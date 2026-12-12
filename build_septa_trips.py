@@ -4,10 +4,12 @@
 Reads the bus feed from the SEPTA public GTFS bundle and writes, for each
 route and direction, the places its trips end:
 
-    sign       the destination on the bus, from trip_headsign
-    stop       the last stop's id, and stop_name its name
-    days       how many of those trips follow which day pattern
-    trips      the trip ids: the first, then the gap from each to the next
+    sign            the destination on the bus, from trip_headsign
+    last_stop       the last stop's id and name
+    trip_ids        the trips, under the calendar that says which days they run:
+                    {"saturdays": "892101-892157, 892160"}
+    other_trip_ids  the same, for ids that aren't plain whole numbers, which
+                    can't be written as ranges. Left out when there are none.
 
 The live vehicle feed names each bus's trip but not its destination, so the
 app looks the trip up here.
@@ -17,8 +19,8 @@ nearly every trip id. So the file holds several schedules, each one whole:
 the one just built, then every other that hasn't started, and the latest
 other that has. Those come from the last published copy (--previous).
 
-The format is a promise to app versions already installed. Adding a field is
-fine; anything incompatible needs a new file name.
+Once an app release reads the file, its format is a promise to installed
+versions. Adding a field is fine; anything incompatible needs a new file name.
 
 Stdlib only, so CI needs no dependency install.
 """
@@ -34,13 +36,13 @@ import os
 import sys
 import zipfile
 from datetime import date, datetime, timedelta, timezone
-from typing import NamedTuple
+from typing import Iterable, NamedTuple
 from zoneinfo import ZoneInfo
 
 import build_septa_meta
-from build_septa_shapes import _rows, same_content, serialize
+from build_septa_shapes import _rows, same_content
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 OUTPUT_NAME = "septatrips.json"
 
 # A few unusable trips shouldn't hold up the rest. More means a broken feed.
@@ -58,6 +60,17 @@ WEEKDAY_COLUMNS = (
     "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
 )
 SERVICE_ADDED, SERVICE_REMOVED = "1", "2"
+
+WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+WEEK_NAMES = {WEEKDAYS[:5]: "weekdays", WEEKDAYS[5:]: "weekends", WEEKDAYS: "every_day"} | {
+    (day,): f"{column}s" for day, column in zip(WEEKDAYS, WEEKDAY_COLUMNS)}
+# A calendar this short is listed, and a name spells out this many dates.
+MAX_DAYS_LISTED = 2
+MAX_DATES_NAMED = 2
+
+DIRECTION_PREFIX = "direction_"
+# Characters a value can take before it's broken up over several lines.
+MAX_LINE = 120
 
 # Hand-kept corrections to trip_headsign, matched exactly.
 DEFAULT_HEADSIGN_OVERRIDES_PATH = os.path.join(
@@ -77,7 +90,7 @@ class End(NamedTuple):
 
 class Trip(NamedTuple):
     end: End
-    days: str  # one character per day of the schedule, "1" if the trip runs
+    days: frozenset[date]  # the days of the schedule it runs
 
 
 def _cell(row: dict, column: str) -> str:
@@ -128,13 +141,6 @@ def service_days(feed: zipfile.ZipFile) -> dict[str, set[date]]:
     return runs
 
 
-def _trip_number(trip_id: str) -> int:
-    """The id as a number, which is how the file stores it."""
-    if not (trip_id.isascii() and trip_id.isdigit()) or str(int(trip_id)) != trip_id:
-        raise ValueError(f"trip id {trip_id!r} is not a plain whole number")
-    return int(trip_id)
-
-
 def _end_of(row: dict, stop: str | None, stop_names: dict[str, str]) -> End | None:
     """Where a trips.txt row ends, or None when the feed doesn't say."""
     route, direction, sign = (
@@ -145,27 +151,23 @@ def _end_of(row: dict, stop: str | None, stop_names: dict[str, str]) -> End | No
     return End(route, int(direction), sign, stop, stop_names.get(stop, ""))
 
 
-def _day_pattern(days: set[date], span: list[date]) -> str:
-    return "".join("1" if day in days else "0" for day in span)
-
-
-def read_trips(feed: zipfile.ZipFile, span: list[date]) -> dict[int, Trip]:
-    """Every usable trip, by number."""
+def read_trips(feed: zipfile.ZipFile, span: list[date]) -> dict[str, Trip]:
+    """Every usable trip, by id."""
     stop_names = {row["stop_id"]: _cell(row, "stop_name") for row in _rows(feed, "stops.txt")}
-    last, services = last_stops(feed), service_days(feed)
-    trips: dict[int, Trip] = {}
+    last = last_stops(feed)
+    in_span = {service: frozenset(days.intersection(span))
+               for service, days in service_days(feed).items()}
+    trips: dict[str, Trip] = {}
     unusable = 0
     for row in _rows(feed, "trips.txt"):
         trip_id = _cell(row, "trip_id")
-        number = _trip_number(trip_id)
         end = _end_of(row, last.get(trip_id), stop_names)
-        if end is None:
+        if end is None or not trip_id:
             unusable += 1
             continue
-        days = services.get(row["service_id"], set())
-        trips[number] = Trip(end, _day_pattern(days, span))
+        trips[trip_id] = Trip(end, in_span.get(row["service_id"], frozenset()))
     _check_unusable(unusable, unusable + len(trips))
-    _check_idle(sum("1" not in trip.days for trip in trips.values()), len(trips))
+    _check_idle(sum(not trip.days for trip in trips.values()), len(trips))
     return trips
 
 
@@ -192,84 +194,232 @@ def _check_idle(idle: int, total: int) -> None:
         )
 
 
+# --- Calendars --------------------------------------------------------------
+
+
+def calendar_rule(days: frozenset[date], span: list[date]) -> dict:
+    """The days as a rule a person can read. calendar_days() reverses it.
+
+    Usually the weekdays it runs `every` week, with a `from` or `until` if it
+    doesn't last the whole schedule, the dates it skips (`except`), and those it
+    adds (`plus`). Days that follow no weekly rule are listed under `only`.
+    """
+    only = {"only": sorted(map(str, days))}
+    covered = [day for day in span if days and min(days) <= day <= max(days)]
+    total, runs = (collections.Counter(day.weekday() for day in some) for some in (covered, days))
+    week = [weekday for weekday in range(7) if runs[weekday] * 2 > total[weekday]]
+    if len(days) <= MAX_DAYS_LISTED or not week:
+        return only
+    regular = [day for day in span if day.weekday() in week]
+    first, last = (pick(days.intersection(regular)) for pick in (min, max))
+    usual = {day for day in regular if first <= day <= last}
+    skipped, added = sorted(map(str, usual - days)), sorted(map(str, days - usual))
+    if (len(skipped) + len(added)) * 2 >= len(days):  # hardly a rule
+        return only
+    rule = {"every": [WEEKDAYS[weekday] for weekday in week]}
+    if regular[0] < first:
+        rule["from"] = str(first)
+    if regular[-1] > last:
+        rule["until"] = str(last)
+    return rule | {key: dates for key, dates in (("except", skipped), ("plus", added)) if dates}
+
+
+def calendar_days(rule: dict, span: list[date]) -> frozenset[date]:
+    if "only" in rule:
+        return frozenset(map(date.fromisoformat, rule["only"]))
+    first, last = rule.get("from", str(span[0])), rule.get("until", str(span[-1]))
+    usual = {day for day in span
+             if WEEKDAYS[day.weekday()] in rule["every"] and first <= str(day) <= last}
+    skipped, added = (set(map(date.fromisoformat, rule.get(key, []))) for key in ("except", "plus"))
+    return frozenset(usual - skipped | added)
+
+
+def _nth_weekday(year: int, month: int, weekday: int, n: int) -> date:
+    first = date(year, month, 1)
+    return first + timedelta(days=(weekday - first.weekday()) % 7 + 7 * (n - 1))
+
+
+def _sunday_service_holidays(year: int) -> set[date]:
+    """New Year's, Memorial, Independence, and Labor Days, Thanksgiving, and Christmas."""
+    memorial_day = _nth_weekday(year, 6, 0, 1) - timedelta(days=7)
+    return {date(year, 1, 1), memorial_day, date(year, 7, 4), _nth_weekday(year, 9, 0, 1),
+            _nth_weekday(year, 11, 3, 4), date(year, 12, 25)}
+
+
+def _common_names(calendars: set[frozenset[date]], span: list[date]) -> dict[frozenset[date], str]:
+    """Names for the calendars most trips use."""
+    holidays = {day for day in span if day in _sunday_service_holidays(day.year)}
+    weekdays = frozenset(day for day in span if day.weekday() < 5) - holidays
+    names = {
+        weekdays: "weekdays",
+        frozenset(day for day in span if day.weekday() == 5) - holidays: "saturdays",
+        frozenset(day for day in span if day.weekday() == 6) | holidays: "sundays_and_holidays",
+    }
+    # Two calendars often split the weekdays: most of them, and a few that
+    # include the days before New Year's. SEPTA doesn't say why; schools are
+    # closed on the few, so that's what they're named for.
+    before_new_year = {day for day in weekdays if day.month == 12 and day.day > 25}
+    for most in calendars:
+        few = weekdays - most
+        if before_new_year and most < weekdays and before_new_year <= few and few in calendars:
+            names[most], names[few] = "school_weekdays", "school_break_weekdays"
+    return names
+
+
+def _dates_name(dates: list[str], holidays: set[str]) -> str:
+    if dates and set(dates) == holidays:
+        return "holidays"
+    if len(dates) > MAX_DATES_NAMED:
+        return f"{len(dates)}_dates"
+    return "_and_".join(f"{day:%b}_{day.day}".lower() for day in map(date.fromisoformat, dates))
+
+
+def _rule_name(rule: dict, span: list[date]) -> str:
+    """A name that says the rule: "saturdays_except_dec_5"."""
+    if "only" in rule:
+        return f"only_{_dates_name(rule['only'], set())}" if rule["only"] else "never"
+    every = tuple(rule["every"])
+    words = [WEEK_NAMES.get(every) or "_".join(every).lower()]
+    words += [f"{key}_{_dates_name([rule[key]], set())}" for key in ("from", "until") if key in rule]
+    usual = calendar_days({**rule, "except": [], "plus": []}, span)
+    holidays = {str(day) for day in usual if day in _sunday_service_holidays(day.year)}
+    if "except" in rule:
+        words.append(f"except_{_dates_name(rule['except'], holidays)}")
+    if "plus" in rule:
+        words.append(f"plus_{_dates_name(rule['plus'], set())}")
+    return "_".join(words)
+
+
+def name_calendars(trips: Iterable[Trip], span: list[date]) -> dict[frozenset[date], str]:
+    """A name for each set of days that trips run, those with the most trips first."""
+    used = collections.Counter(trip.days for trip in trips)
+    common = _common_names(set(used), span)
+    names: dict[frozenset[date], str] = {}
+    for days in sorted(used, key=lambda days: (-used[days], sorted(days))):
+        name = unique = common.get(days) or _rule_name(calendar_rule(days, span), span)
+        for n in itertools.count(2):
+            if unique not in names.values():
+                break
+            unique = f"{name}_{n}"
+        names[days] = unique
+    return names
+
+
 # --- Writing and reading the format -----------------------------------------
 
 
-def _gaps(numbers: list[int]) -> list[int]:
-    return numbers[:1] + [b - a for a, b in zip(numbers, numbers[1:])]
+def _is_whole_number(trip_id: str) -> bool:
+    """Whether the id survives being read as a number: not "0101", or "A7"."""
+    return trip_id.isascii() and trip_id.isdigit() and str(int(trip_id)) == trip_id
 
 
-def pack(info: dict[str, str], trips: dict[int, Trip]) -> dict:
+def to_ranges(trip_ids: Iterable[str]) -> str:
+    """["7", "1", "2", "3"] -> "1-3, 7" """
+    runs: list[list[int]] = []
+    for number in sorted(map(int, trip_ids)):
+        if runs and number == runs[-1][1] + 1:
+            runs[-1][1] = number
+        else:
+            runs.append([number, number])
+    return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in runs)
+
+
+def from_ranges(text: str) -> list[str]:
+    """"1-3, 7" -> ["1", "2", "3", "7"]"""
+    trip_ids = []
+    for piece in text.split(", "):
+        first, _, last = piece.partition("-")
+        trip_ids += map(str, range(int(first), int(last or first) + 1))
+    return trip_ids
+
+
+def _span(schedule: dict) -> list[date]:
+    first, last = (date.fromisoformat(schedule[key]) for key in ("first_day", "last_day"))
+    return [first + timedelta(days=n) for n in range((last - first).days + 1)]
+
+
+def _entry(end: End, trips: dict[str, frozenset[date]], names: dict[frozenset[date], str]) -> dict:
+    """One end, as published. `trips` is the days each of its trips runs."""
+    numbers: dict[str, list[str]] = collections.defaultdict(list)
+    others: dict[str, list[str]] = collections.defaultdict(list)
+    for trip_id, days in trips.items():
+        (numbers if _is_whole_number(trip_id) else others)[names[days]].append(trip_id)
+    entry = {
+        "sign": end.sign,
+        "last_stop": {"id": end.stop, "name": end.stop_name},
+        "trip_ids": {name: to_ranges(numbers[name]) for name in names.values() if name in numbers},
+    }
+    if others:
+        entry["other_trip_ids"] = {
+            name: sorted(others[name]) for name in names.values() if name in others}
+    return entry
+
+
+def pack(info: dict[str, str], trips: dict[str, Trip]) -> dict:
     """One schedule in the published format. unpack() reverses it."""
-    by_end: dict[End, list[int]] = collections.defaultdict(list)
-    for number in sorted(trips):
-        by_end[trips[number].end].append(number)
+    span = _span(info)
+    names = name_calendars(trips.values(), span)
+    by_end: dict[End, dict[str, frozenset[date]]] = collections.defaultdict(dict)
+    for trip_id, trip in trips.items():
+        by_end[trip.end][trip_id] = trip.days
 
     def most_trips_first(end: End):
         return end.route, end.direction, -len(by_end[end]), end.sign, end.stop, end.stop_name
 
-    patterns: dict[str, int] = {}
-    routes: dict[str, list[dict]] = {}
+    routes: dict[str, dict[str, list[dict]]] = {}
     for end in sorted(by_end, key=most_trips_first):
-        numbers = by_end[end]
-        directions = routes.setdefault(end.route, [])
-        if not directions or directions[-1]["dir"] != end.direction:
-            directions.append({"dir": end.direction, "ends": []})
-        followed = collections.Counter(trips[number].days for number in numbers)
-        directions[-1]["ends"].append({
-            "sign": end.sign,
-            "stop": end.stop,
-            "stop_name": end.stop_name,
-            "days": [
-                [patterns.setdefault(pattern, len(patterns)), count]
-                for pattern, count in followed.items()
-            ],
-            "trips": _gaps(numbers),
-        })
-    return {**info, "days": list(patterns), "routes": routes}
+        directions = routes.setdefault(end.route, {})
+        directions.setdefault(f"{DIRECTION_PREFIX}{end.direction}", []).append(
+            _entry(end, by_end[end], names))
+    calendars = {name: calendar_rule(days, span) for days, name in names.items()}
+    return {**info, "calendars": calendars, "routes": routes}
 
 
-def _ends(feed: dict):
-    """(End, its entry in the file) for each end of a schedule."""
-    for route, directions in feed["routes"].items():
-        for direction in directions:
-            for entry in direction["ends"]:
-                yield End(route, direction["dir"], entry["sign"], entry["stop"],
-                          entry["stop_name"]), entry
+def unpack(schedule: dict) -> dict[str, Trip]:
+    """Every trip of a published schedule, by id."""
+    span = _span(schedule)
+    days = {name: calendar_days(rule, span) for name, rule in schedule["calendars"].items()}
+    trips: dict[str, Trip] = {}
+    for route, directions in schedule["routes"].items():
+        for direction, entries in directions.items():
+            number = int(direction.removeprefix(DIRECTION_PREFIX))
+            for entry in entries:
+                stop = entry["last_stop"]
+                end = End(route, number, entry["sign"], stop["id"], stop["name"])
+                for name, text in entry["trip_ids"].items():
+                    trips.update(dict.fromkeys(from_ranges(text), Trip(end, days[name])))
+                for name, trip_ids in entry.get("other_trip_ids", {}).items():
+                    trips.update(dict.fromkeys(trip_ids, Trip(end, days[name])))
+    return trips
 
 
-def ends_by_trip(feed: dict) -> dict[int, End]:
-    return {
-        number: end
-        for end, entry in _ends(feed)
-        for number in itertools.accumulate(entry["trips"])
-    }
+def check_packed(schedule: dict, trips: dict[str, Trip]) -> None:
+    """Fail unless the packed schedule reads back as exactly `trips`."""
+    if unpack(schedule) != trips:
+        raise ValueError(f"{schedule['version']} does not read back as the same trips")
 
 
-def trips_by_day(feed: dict) -> dict[End, collections.Counter]:
-    """How many trips each end has on each day of the schedule, by position."""
-    totals: dict[End, collections.Counter] = {}
-    for end, entry in _ends(feed):
-        on_day = totals.setdefault(end, collections.Counter())
-        for pattern, count in entry["days"]:
-            for position, runs in enumerate(feed["days"][pattern]):
-                if runs == "1":
-                    on_day[position] += count
-    return totals
+def _laid_out(value: object, indent: str = "") -> str:
+    text = json.dumps(value, ensure_ascii=False)
+    nested = isinstance(value, dict) or (
+        isinstance(value, list) and any(isinstance(item, dict) for item in value))
+    if not nested or len(text) <= MAX_LINE:
+        return text
+    deeper = indent + " "
+    if isinstance(value, dict):
+        opening, closing = "{}"
+        lines = [f"{json.dumps(key, ensure_ascii=False)}: {_laid_out(item, deeper)}"
+                 for key, item in value.items()]
+    else:
+        opening, closing = "[]"
+        lines = [_laid_out(item, deeper) for item in value]
+    body = f",\n{deeper}".join(lines)
+    return f"{opening}\n{deeper}{body}\n{indent}{closing}"
 
 
-def check_packed(feed: dict, trips: dict[int, Trip]) -> None:
-    """Fail unless the packed schedule decodes to exactly `trips`."""
-    if ends_by_trip(feed) != {number: trip.end for number, trip in trips.items()}:
-        raise ValueError(f"{feed['gtfs_version']} does not decode to the same trips")
-    for end, entry in _ends(feed):
-        if sum(count for _, count in entry["days"]) != len(entry["trips"]):
-            raise ValueError(f"{end} has day counts that don't add up to its trips")
-    expected = {trip.end: collections.Counter() for trip in trips.values()}
-    for trip in trips.values():
-        expected[trip.end].update(p for p, runs in enumerate(trip.days) if runs == "1")
-    if trips_by_day(feed) != expected:
-        raise ValueError(f"{feed['gtfs_version']} does not decode to the same days")
+def serialize(document: dict) -> bytes:
+    """Short values on one line and long ones broken up, since people read this file too."""
+    return (_laid_out(document) + "\n").encode("utf-8")
 
 
 # --- Corrections, and the earlier schedules ---------------------------------
@@ -284,63 +434,49 @@ def headsign_overrides(path: str) -> dict[str, str]:
     return data
 
 
-def _merged(first: dict, second: dict) -> dict:
-    """Two entries for what is now one end."""
-    counts = collections.Counter(dict(first["days"]))
-    counts.update(dict(second["days"]))
-    numbers = sorted([*itertools.accumulate(first["trips"]),
-                      *itertools.accumulate(second["trips"])])
-    return {**first, "days": [list(pair) for pair in counts.items()], "trips": _gaps(numbers)}
-
-
-def _corrected_ends(entries: list[dict], overrides: dict[str, str]) -> list[dict]:
-    by_place: dict[tuple, dict] = {}
-    for entry in entries:
-        entry = {**entry, "sign": overrides.get(entry["sign"], entry["sign"])}
-        place = (entry["sign"], entry["stop"], entry["stop_name"])
-        by_place[place] = _merged(by_place[place], entry) if place in by_place else entry
-    return sorted(by_place.values(), key=lambda entry: (
-        -len(entry["trips"]), entry["sign"], entry["stop"], entry["stop_name"]))
-
-
-def correct_headsigns(feed: dict, overrides: dict[str, str]) -> dict:
+def correct_headsigns(schedule: dict, overrides: dict[str, str]) -> dict:
     """The schedule with its signs corrected, joining ends that become one.
 
     Works on the published format, so a new correction reaches the earlier
-    schedules too, whose trips are no longer at hand.
+    schedules too, whose feeds are no longer at hand.
     """
-    return {**feed, "routes": {
-        route: [{**direction, "ends": _corrected_ends(direction["ends"], overrides)}
-                for direction in directions]
-        for route, directions in feed["routes"].items()
-    }}
+    info = {key: schedule[key] for key in ("version", "first_day", "last_day")}
+    return pack(info, {
+        trip_id: trip._replace(end=trip.end._replace(
+            sign=overrides.get(trip.end.sign, trip.end.sign)))
+        for trip_id, trip in unpack(schedule).items()
+    })
 
 
-def note_unused_overrides(feeds: list[dict], overrides: dict[str, str]) -> None:
-    signs = {end.sign for feed in feeds for end, _ in _ends(feed)}
+def note_unused_overrides(schedule: dict, overrides: dict[str, str]) -> None:
+    signs = {trip.end.sign for trip in unpack(schedule).values()}
     for sign in sorted(overrides.keys() - signs):
         print(f"::notice::headsign_overrides.json: no trip is signed {sign!r} any more.")
 
 
-def still_needed(feeds: list[dict], start: str, today: str) -> list[dict]:
-    """The published schedules to keep beside a new one that starts on `start`.
+def still_needed(schedules: list[dict], first_day: str, today: str) -> list[dict]:
+    """The published schedules to keep beside a new one that starts on `first_day`.
 
     Every one that hasn't started, then the latest that has. Not just the
     newest: SEPTA sometimes updates this season after publishing the next.
     """
-    others = sorted((feed for feed in feeds if feed["start"] != start),
-                    key=lambda feed: feed["start"])
-    started = [feed for feed in others if feed["start"] <= today]
-    return [feed for feed in others if feed["start"] > today] + started[-1:]
+    others = sorted((each for each in schedules if each["first_day"] != first_day),
+                    key=lambda each: each["first_day"])
+    started = [each for each in others if each["first_day"] <= today]
+    return [each for each in others if each["first_day"] > today] + started[-1:]
 
 
-def load_published(path: str) -> dict:
+def load_published(path: str) -> dict | None:
     """The last published copy. Anything wrong with it fails the build, since
     building without it would drop the earlier schedules."""
     document = build_septa_meta._load_json_object(path, "previous")
-    if document.get("v") != SCHEMA_VERSION or not document.get("feeds"):
+    if document.get("v") == 1 and len(document.get("feeds") or []) == 1:
+        # The first format was only ever published with one schedule, the one
+        # being rebuilt, so it has no earlier ones to carry over.
+        return None
+    if document.get("v") != SCHEMA_VERSION or not document.get("schedules"):
         raise ValueError(f"previous file {path} has v {document.get('v')!r} "
-                         f"and {len(document.get('feeds') or [])} schedules")
+                         f"and {len(document.get('schedules') or [])} schedules")
     return document
 
 
@@ -352,7 +488,8 @@ def build_schedule(bundle_path: str) -> dict:
     feed = build_septa_meta.open_bus_feed(bundle_path)
     meta = build_septa_meta.feed_meta(feed)
     trips = read_trips(feed, _days_between(meta["start_date"], meta["end_date"]))
-    info = {"gtfs_version": meta["version"], "start": meta["start_date"], "end": meta["end_date"]}
+    info = {"version": meta["version"], "first_day": str(_parse_day(meta["start_date"])),
+            "last_day": str(_parse_day(meta["end_date"]))}
     schedule = pack(info, trips)
     check_packed(schedule, trips)
     if len(schedule["routes"]) < build_septa_meta.MIN_ROUTES:
@@ -368,20 +505,21 @@ def build(bundle_path: str, generated: datetime, today: str, previous: dict | No
           overrides: dict[str, str] | None = None) -> dict:
     overrides = overrides or {}
     schedule = build_schedule(bundle_path)
-    earlier = still_needed(previous["feeds"], schedule["start"], today) if previous else []
-    feeds = [schedule, *earlier]
-    note_unused_overrides([schedule], overrides)
+    earlier = []
+    if previous:
+        earlier = still_needed(previous["schedules"], schedule["first_day"], today)
+    note_unused_overrides(schedule, overrides)
     return {
         "v": SCHEMA_VERSION,
         "generated": generated.strftime("%Y-%m-%dT%H:%M:%SZ"),
         # The schedule just built comes first: is_current relies on it.
-        "feeds": [correct_headsigns(feed, overrides) for feed in feeds],
+        "schedules": [correct_headsigns(each, overrides) for each in (schedule, *earlier)],
     }
 
 
 def is_current(published: dict, septameta: dict) -> bool:
     """Whether the published file was built from septameta.json's feed."""
-    return published["feeds"][0]["gtfs_version"] == septameta["meta"]["version"]
+    return published["schedules"][0]["version"] == septameta["meta"]["version"]
 
 
 def _load(path: str) -> dict:
@@ -390,13 +528,15 @@ def _load(path: str) -> dict:
 
 
 def _report(document: dict, payload: bytes) -> None:
-    for feed in document["feeds"]:
-        ends = [entry for _, entry in _ends(feed)]
-        directions = sum(len(entries) for entries in feed["routes"].values())
+    for schedule in document["schedules"]:
+        trips = unpack(schedule)
+        ends = {trip.end for trip in trips.values()}
+        others = sum(not _is_whole_number(trip_id) for trip_id in trips)
         print(
-            f"{feed['gtfs_version']} from {feed['start']}: "
-            f"{sum(len(entry['trips']) for entry in ends)} trips, {len(feed['routes'])} routes, "
-            f"{directions} directions, {len(ends)} ends, {len(feed['days'])} day patterns",
+            f"{schedule['version']} from {schedule['first_day']}: {len(trips)} trips, "
+            f"{len(schedule['routes'])} routes, {len({end[:2] for end in ends})} directions, "
+            f"{len(ends)} ends, {len(schedule['calendars'])} calendars, "
+            f"{others} trip ids that aren't whole numbers",
             file=sys.stderr,
         )
     print(f"{len(payload) // 1024} KB raw, {len(gzip.compress(payload)) // 1024} KB gzipped",
@@ -416,6 +556,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--today",
         metavar="YYYYMMDD",
+        type=lambda text: str(_parse_day(text)),
         help="the service date to build for (default: today in Philadelphia)",
     )
     parser.add_argument(
@@ -446,7 +587,7 @@ def main(argv: list[str] | None = None) -> int:
     previous = load_published(args.previous) if args.previous else None
     overrides = headsign_overrides(args.headsign_overrides)
     now = datetime.now(timezone.utc)
-    today = args.today or now.astimezone(SERVICE_TIME_ZONE).strftime("%Y%m%d")
+    today = args.today or now.astimezone(SERVICE_TIME_ZONE).date().isoformat()
 
     os.makedirs(args.output_dir, exist_ok=True)
     bundle = args.gtfs_zip

@@ -13,16 +13,20 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import check_trip_coverage  # noqa: E402
 
 
-def schedule(version, start, trips, route="45", direction=0):
-    """Trips 1 to `trips`, gap-encoded as in septatrips.json."""
-    return {"gtfs_version": version, "start": start, "routes": {
-        route: [{"dir": direction, "ends": [{"trips": trips}]}]}}
+def schedule(version, first_day, trip_ids, route="45", direction=0):
+    return {
+        "version": version, "first_day": first_day, "last_day": first_day,
+        "calendars": {"daily": {"only": [first_day]}},
+        "routes": {route: {f"direction_{direction}": [{
+            "sign": "Navy Yard", "last_stop": {"id": "s1", "name": "Navy Yard"},
+            "trip_ids": {"daily": trip_ids}, "other_trip_ids": {"daily": ["A7"]}}]}},
+    }
 
 
 # Trips 1-60 now, and 1001-1060 in the schedule after it.
-DOCUMENT = {"v": 1, "feeds": [
-    schedule("v2", "20270221", [1001] + [1] * 59),
-    schedule("v1", "20261122", [1] * 60),
+DOCUMENT = {"v": 2, "schedules": [
+    schedule("v2", "2027-02-21", "1001-1060"),
+    schedule("v1", "2026-11-22", "1-60"),
 ]}
 
 
@@ -58,7 +62,10 @@ class TestTally(unittest.TestCase):
     def test_no_direction_given_matches_on_the_route(self):
         self.assertEqual(self.tally(bus("1", direction=None)), (1, {}))
 
-    def test_a_trip_id_that_is_not_a_number_is_not(self):
+    def test_a_trip_id_that_is_not_a_number_can_be_placed(self):
+        self.assertEqual(self.tally(bus("A7")), (1, {}))
+
+    def test_a_bus_with_no_route_is_not_placed(self):
         self.assertEqual(self.tally(bus("extra-1", route=None)), (1, {"no route": 1}))
 
     def test_a_bus_with_no_trip_is_not_counted(self):
@@ -84,7 +91,7 @@ class TestMain(unittest.TestCase):
         code, out = self.run_main(self.buses(60, 0))
         self.assertEqual(code, 0)
         self.assertIn("::notice::60 of 60 buses have a destination (100.0%)", out)
-        self.assertIn("v1 from 20261122", out)
+        self.assertIn("v1 from 2026-11-22", out)
 
     def test_exactly_the_minimum_passes(self):
         self.assertEqual(self.run_main(self.buses(90, 10))[0], 0)
@@ -105,8 +112,8 @@ class TestMain(unittest.TestCase):
         self.assertEqual(self.run_main(self.buses(0, check_trip_coverage.MIN_BUSES))[0], 1)
 
     def test_an_unknown_format_fails(self):
-        with self.assertRaisesRegex(ValueError, "unsupported v 2"):
-            self.run_main(self.buses(60, 0), {**DOCUMENT, "v": 2})
+        with self.assertRaisesRegex(ValueError, "unsupported v 3"):
+            self.run_main(self.buses(60, 0), {**DOCUMENT, "v": 3})
 
 
 if __name__ == "__main__":
