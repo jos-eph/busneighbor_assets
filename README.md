@@ -167,8 +167,67 @@ don't know. A build is published only when it differs from the live copy
 apart from `generated`. Dated releases keep a copy.
 
 `python build_septa_shapes.py --gtfs-zip <bundle>` builds it locally. The
-`Build check` workflow builds both documents for a pull request that touches
+`Build check` workflow builds the documents for a pull request that touches
 the builders and keeps them as an artifact, without publishing.
+
+## septatrips.json
+
+Where every scheduled trip ends. The live vehicle feed names each bus's trip but
+not its destination, so the app looks the trip up here:
+
+```json
+{
+  "v": 1,
+  "generated": "2026-12-12T06:00:00Z",
+  "feeds": [
+    {
+      "gtfs_version": "v202611220",
+      "start": "20261122",
+      "end": "20270220",
+      "days": ["0111011011111...", "1000100100000..."],
+      "routes": {
+        "79": [
+          {
+            "dir": 1,
+            "ends": [
+              {
+                "sign": "29th-Snyder",
+                "stop": "1068",
+                "stop_name": "Snyder Av & 29th St",
+                "days": [[0, 3], [1, 1]],
+                "trips": [868905, 4, 1, 2]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
+```
+
+- `sign` is the destination on the bus (`trip_headsign`). `stop` and `stop_name`
+  are the trip's last stop, which can be beyond the place on the sign.
+- `trips` holds the trip ids: the first, then the gap from each one to the next.
+- A schedule's `days` lists each distinct pattern of days once, with one
+  character per day from `start` to `end`: `1` if a trip with that pattern runs.
+  An end's `days` says how many of its trips follow which pattern, by position.
+  Above, three trips follow the first and one follows the second.
+- `ends` starts with the one most trips use.
+- `feeds` holds whole schedules: the one just built, then every other that
+  hasn't started, and the latest other that has. SEPTA publishes a schedule
+  before it starts, and a new season replaces nearly every trip id, so one
+  schedule isn't enough. Pick by `start`, not by position.
+
+The format is a promise to app versions already installed. Adding a field is
+fine, so readers must ignore fields they don't know. Anything incompatible goes
+in a new file, with this one still published.
+
+`headsign_overrides.json` corrects misspelled signs. Each key is the sign exactly
+as published. The build prints a notice when the feed no longer has it.
+
+`python build_septa_trips.py --gtfs-zip <bundle>` builds it locally. Add
+`--previous <septatrips.json>` to carry over the earlier schedules.
 
 ## route_stops.json
 
