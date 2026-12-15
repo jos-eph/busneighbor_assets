@@ -1,11 +1,11 @@
 <section id="live" class="live" aria-labelledby="live-heading" tabindex="-1">
   <div class="live-head">
-    <div>
-      <h2 id="live-heading">$live_heading</h2>
-      <p class="live-ticker" data-tone="normal"><span class="live-ticker-text">Loading…</span><span class="live-ticker-bar" aria-hidden="true"><span></span></span></p>
+    <h2 id="live-heading">$live_heading</h2>
+    <p class="live-ticker" data-tone="normal"><span class="live-ticker-text">Loading…</span><span class="live-ticker-bar" aria-hidden="true"><span></span></span></p>
+    <div class="live-head-buttons">
+      $share_page<button type="button" class="button live-refresh">Refresh</button>
+      <button type="button" class="button live-resume" hidden>Resume</button>
     </div>
-    $share_page<button type="button" class="button live-refresh">Refresh</button>
-    <button type="button" class="button live-resume" hidden>Resume</button>
   </div>
   <p class="live-share-status for-page" role="status"></p>
   <p class="live-announce visually-hidden" role="status"></p>
