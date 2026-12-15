@@ -23,12 +23,12 @@ const model = (vehicleFeed, over = {}) => liveListModel({
 const alert = (over) => ({ id: 'a', routeIds: ['23'], header: null, description: 'Text', activePeriods: [], effect: null, ...over });
 
 test('ageText: seconds under a minute, then whole minutes, with a spoken form', () => {
-  assert.deepEqual(ageText(0), { short: '0 s', spoken: 'position 0 seconds old' });
-  assert.deepEqual(ageText(1), { short: '1 s', spoken: 'position 1 second old' });
-  assert.deepEqual(ageText(59.9), { short: '59 s', spoken: 'position 59 seconds old' });
-  assert.deepEqual(ageText(60), { short: '1 min', spoken: 'position 1 minute old' });
-  assert.deepEqual(ageText(179), { short: '2 min', spoken: 'position 2 minutes old' });
-  assert.deepEqual(ageText(-4), { short: '0 s', spoken: 'position 0 seconds old' });
+  assert.deepEqual(ageText(0), { short: '0\u00a0s', spoken: 'position 0 seconds old' });
+  assert.deepEqual(ageText(1), { short: '1\u00a0s', spoken: 'position 1 second old' });
+  assert.deepEqual(ageText(59.9), { short: '59\u00a0s', spoken: 'position 59 seconds old' });
+  assert.deepEqual(ageText(60), { short: '1\u00a0min', spoken: 'position 1 minute old' });
+  assert.deepEqual(ageText(179), { short: '2\u00a0min', spoken: 'position 2 minutes old' });
+  assert.deepEqual(ageText(-4), { short: '0\u00a0s', spoken: 'position 0 seconds old' });
   assert.deepEqual(ageText(null), { short: '?', spoken: 'position age unknown' });
 });
 
@@ -45,14 +45,14 @@ test('refresh waits: the setting, then 1, 2, and 3 times it after failures in a 
 
 test('tickerModel: when the data came and when the next refresh comes', () => {
   const waiting = (over) => tickerModel({ phase: TICKER_PHASES.waiting, waitSecs: 20, ...over });
-  assert.deepEqual(waiting({ updatedAgoSecs: 6.4, nextInSecs: 13.2 }), { text: 'Updated 6 s ago · next in 14 s', tone: 'normal', progress: 0.34 });
-  assert.equal(waiting({ updatedAgoSecs: 0.5, nextInSecs: 20 }).text, 'Updated just now · next in 20 s');
+  assert.deepEqual(waiting({ updatedAgoSecs: 6.4, nextInSecs: 13.2 }), { text: 'Updated 6\u00a0s ago · next in 14\u00a0s', tone: 'normal', progress: 0.34 });
+  assert.equal(waiting({ updatedAgoSecs: 0.5, nextInSecs: 20 }).text, 'Updated just now · next in 20\u00a0s');
   // Amber from the app's 60 seconds.
   assert.deepEqual(waiting({ updatedAgoSecs: 75, nextInSecs: 5 }).tone, 'aging');
-  assert.equal(waiting({ updatedAgoSecs: 75, nextInSecs: 5 }).text, 'Updated 1 min ago · next in 5 s');
+  assert.equal(waiting({ updatedAgoSecs: 75, nextInSecs: 5 }).text, 'Updated 1\u00a0min ago · next in 5\u00a0s');
   assert.deepEqual(waiting({ updatedAgoSecs: 30, nextInSecs: 40, waitSecs: 40, failing: true }),
-    { text: 'Couldn\'t update · trying again in 40 s', tone: 'failed', progress: 0 });
-  assert.equal(waiting({ nextInSecs: 3 }).text, 'Next update in 3 s');
+    { text: 'Couldn\'t update · trying again in 40\u00a0s', tone: 'failed', progress: 0 });
+  assert.equal(waiting({ nextInSecs: 3 }).text, 'Next update in 3\u00a0s');
 });
 
 test('tickerModel: loading, updating, and the two kinds of pause', () => {
@@ -129,7 +129,7 @@ test('stale after the app\'s 60 seconds behind the feed\'s own time; never dropp
   const rows = m.routes[0].directions[0].rows;
   assert.equal(STALE_AFTER_SECS, 60);
   assert.deepEqual(rows.map((r) => [r.age.short, r.stale]), [
-    ['20 s', false], ['1 min', false], ['1 min', true], ['60 min', true], ['?', true],
+    ['20\u00a0s', false], ['1\u00a0min', false], ['1\u00a0min', true], ['60\u00a0min', true], ['?', true],
   ]);
 });
 
