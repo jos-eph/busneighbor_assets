@@ -50,6 +50,10 @@ export const pluralNoun = (noun, count = 2) => (count === 1 ? noun : noun === 'b
 // A non-breaking space keeps a unit on the line with its number when the text wraps.
 const UNIT_SPACE = '\u00a0';
 
+// The ticker wraps only between its two halves, never inside "next in 6 s".
+const unbroken = (phrase) => phrase.replaceAll(' ', UNIT_SPACE);
+const tickerHalves = (first, second) => `${unbroken(first)}${UNIT_SPACE}· ${unbroken(second)}`;
+
 /** The age as shown ("5 s", "4 min") and as spoken ("position 5 seconds old"). */
 export function ageText(ageSecs) {
   if (ageSecs === null) return { short: '?', spoken: 'position age unknown' };
@@ -104,10 +108,10 @@ export function tickerModel({ phase, updatedAgoSecs = null, nextInSecs = null, w
     case TICKER_PHASES.idle:
       return { text: 'Paused to save data', tone: 'paused', progress: 0 };
     case TICKER_PHASES.waiting: {
-      if (failing) return { text: `Couldn't update · trying again in ${next}`, tone: 'failed', progress };
-      if (updatedAgoSecs === null) return { text: `Next update in ${next}`, tone: 'normal', progress };
+      if (failing) return { text: tickerHalves('Couldn\'t update', `trying again in ${next}`), tone: 'failed', progress };
+      if (updatedAgoSecs === null) return { text: unbroken(`Next update in ${next}`), tone: 'normal', progress };
       const ago = updatedAgoSecs < 2 ? 'just now' : `${ageText(updatedAgoSecs).short} ago`;
-      return { text: `Updated ${ago} · next in ${next}`, tone: updatedAgoSecs >= TICKER_AGING_SECS ? 'aging' : 'normal', progress };
+      return { text: tickerHalves(`Updated ${ago}`, `next in ${next}`), tone: updatedAgoSecs >= TICKER_AGING_SECS ? 'aging' : 'normal', progress };
     }
     default:
       return { text: 'Loading…', tone: 'normal', progress: 0 };

@@ -43,16 +43,22 @@ test('refresh waits: the setting, then 1, 2, and 3 times it after failures in a 
   assert.deepEqual([0, 1, 2, 3].map((n) => refreshDelayMs(n, slow)), [45_000, 45_000, 90_000, 135_000]);
 });
 
+// The pieces a line can break between, each written with plain spaces.
+const unbreakable = (text) => text.split(' ').map((piece) => piece.replaceAll('\u00a0', ' '));
+
 test('tickerModel: when the data came and when the next refresh comes', () => {
   const waiting = (over) => tickerModel({ phase: TICKER_PHASES.waiting, waitSecs: 20, ...over });
-  assert.deepEqual(waiting({ updatedAgoSecs: 6.4, nextInSecs: 13.2 }), { text: 'Updated 6\u00a0s ago · next in 14\u00a0s', tone: 'normal', progress: 0.34 });
-  assert.equal(waiting({ updatedAgoSecs: 0.5, nextInSecs: 20 }).text, 'Updated just now · next in 20\u00a0s');
+  const fresh = waiting({ updatedAgoSecs: 6.4, nextInSecs: 13.2 });
+  assert.deepEqual({ ...fresh, text: unbreakable(fresh.text) },
+    { text: ['Updated 6 s ago ·', 'next in 14 s'], tone: 'normal', progress: 0.34 });
+  assert.deepEqual(unbreakable(waiting({ updatedAgoSecs: 0.5, nextInSecs: 20 }).text), ['Updated just now ·', 'next in 20 s']);
   // Amber from the app's 60 seconds.
   assert.deepEqual(waiting({ updatedAgoSecs: 75, nextInSecs: 5 }).tone, 'aging');
-  assert.equal(waiting({ updatedAgoSecs: 75, nextInSecs: 5 }).text, 'Updated 1\u00a0min ago · next in 5\u00a0s');
-  assert.deepEqual(waiting({ updatedAgoSecs: 30, nextInSecs: 40, waitSecs: 40, failing: true }),
-    { text: 'Couldn\'t update · trying again in 40\u00a0s', tone: 'failed', progress: 0 });
-  assert.equal(waiting({ nextInSecs: 3 }).text, 'Next update in 3\u00a0s');
+  assert.deepEqual(unbreakable(waiting({ updatedAgoSecs: 75, nextInSecs: 5 }).text), ['Updated 1 min ago ·', 'next in 5 s']);
+  const failed = waiting({ updatedAgoSecs: 30, nextInSecs: 40, waitSecs: 40, failing: true });
+  assert.deepEqual({ ...failed, text: unbreakable(failed.text) },
+    { text: ['Couldn\'t update ·', 'trying again in 40 s'], tone: 'failed', progress: 0 });
+  assert.deepEqual(unbreakable(waiting({ nextInSecs: 3 }).text), ['Next update in 3 s']);
 });
 
 test('tickerModel: loading, updating, and the two kinds of pause', () => {

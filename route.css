@@ -297,21 +297,37 @@ main.wrap {
   outline: none;
 }
 
+/* The heading and its buttons share a row; the ticker takes the full width under them. */
 .live-head {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 16px;
   margin-bottom: 16px;
 }
 
+/* The heading wraps its words to keep the buttons on its row, but not below about eight
+   characters wide: then the buttons move under it. */
 .live-head h2 {
+  flex: 1 1 8ch;
   font-size: 1.625rem;
+}
+
+.live-head-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.live-head .button {
+  white-space: nowrap;
 }
 
 /* The ticker: when the data arrived and when the next refresh comes, with a bar that fills
    toward it. Not a live region: it changes every second. */
 .live-ticker {
+  order: 1;
+  flex-basis: 100%;
   display: grid;
   gap: 5px;
   justify-items: start;
