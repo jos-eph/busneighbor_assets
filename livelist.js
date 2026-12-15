@@ -47,15 +47,18 @@ export const STATES = Object.freeze({
 
 export const pluralNoun = (noun, count = 2) => (count === 1 ? noun : noun === 'bus' ? 'buses' : `${noun}s`);
 
+// A non-breaking space keeps a unit on the line with its number when the text wraps.
+const UNIT_SPACE = '\u00a0';
+
 /** The age as shown ("5 s", "4 min") and as spoken ("position 5 seconds old"). */
 export function ageText(ageSecs) {
   if (ageSecs === null) return { short: '?', spoken: 'position age unknown' };
   const secs = Math.max(0, Math.floor(ageSecs));
   if (secs < SECONDS_PER_MINUTE) {
-    return { short: `${secs} s`, spoken: `position ${secs} ${secs === 1 ? 'second' : 'seconds'} old` };
+    return { short: `${secs}${UNIT_SPACE}s`, spoken: `position ${secs} ${secs === 1 ? 'second' : 'seconds'} old` };
   }
   const mins = Math.floor(secs / SECONDS_PER_MINUTE);
-  return { short: `${mins} min`, spoken: `position ${mins} ${mins === 1 ? 'minute' : 'minutes'} old` };
+  return { short: `${mins}${UNIT_SPACE}min`, spoken: `position ${mins} ${mins === 1 ? 'minute' : 'minutes'} old` };
 }
 
 function clockText(epochSecs, viewerZone, withSeconds) {
@@ -92,7 +95,7 @@ export const TICKER_PHASES = Object.freeze({
 export function tickerModel({ phase, updatedAgoSecs = null, nextInSecs = null, waitSecs = null, failing = false }) {
   const share = waitSecs && nextInSecs !== null ? Math.min(1, Math.max(0, 1 - nextInSecs / waitSecs)) : 0;
   const progress = Math.round(share * 100) / 100;
-  const next = nextInSecs === null ? '' : `${Math.max(0, Math.ceil(nextInSecs))} s`;
+  const next = nextInSecs === null ? '' : `${Math.max(0, Math.ceil(nextInSecs))}${UNIT_SPACE}s`;
   switch (phase) {
     case TICKER_PHASES.refreshing:
       return { text: 'Updating…', tone: 'normal', progress: 1 };
