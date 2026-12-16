@@ -330,6 +330,19 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(len(data["lines"]["47"]), 2)
         self.assertEqual(data["scheduleUrls"], {"47": "https://www.septa.org/schedules/47"})
 
+    def test_the_map_gets_extra_pieces_after_each_main_line(self):
+        piece = build_septa_shapes.encode_polyline([LINE[1], (39.96, -75.16)])
+        shapes = json.loads(json.dumps(SHAPES))
+        shapes["routes"]["47"][0]["extra_pieces"] = [
+            {"line": piece, "share": 0.3, "trips_per_day": 22.4}]
+        out = Path(tempfile.mkdtemp())
+        data_dir = out / "live-data"
+        build_route_pages.build(META, shapes, NAMES, out, ["47"], PLACES, stops=STOPS,
+                                live_data_dir=data_dir)
+        lines = json.loads((data_dir / "47.json").read_text(encoding="utf-8"))["lines"]["47"]
+        south, north = SHAPES["routes"]["47"]
+        self.assertEqual(lines, [south["primary"], piece, north["primary"]])
+
     def test_embedded_data_cannot_close_its_script(self):
         stops = json.loads(json.dumps(STOPS))
         stops["stops"]["s2"][0] = "</script><b>"

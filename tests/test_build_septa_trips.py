@@ -121,7 +121,7 @@ class BuildTestCase(unittest.TestCase):
 
     def trips_on(self, schedule, end, day):
         """How many trips end at `end` on `day` (YYYYMMDD), read from the file alone."""
-        day = build_septa_trips._parse_day(day)
+        day = build_septa_trips.parse_day(day)
         return sum(trip.end == end and day in trip.days
                    for trip in build_septa_trips.unpack(schedule).values())
 

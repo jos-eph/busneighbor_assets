@@ -419,9 +419,15 @@ def live_data(route_id: str, vehicle: str, src: Sources) -> dict:
         "terminals": {route_id: terminals},
         "stopOrder": {route_id: stop_order},
         "stopNames": {s: src.stops[s][0] for s in stop_ids if s in src.stops},
-        "lines": {route_id: [p["primary"] for p in patterns if p.get("primary")]},
+        "lines": {route_id: [line for p in patterns for line in _drawn_lines(p)]},
         "scheduleUrls": {route_id: SCHEDULE_URL.format(route=route_id)},
     }
+
+
+def _drawn_lines(pattern: dict) -> list[str]:
+    """A direction's main line, then what its other paths add to it."""
+    main = [pattern["primary"]] if pattern.get("primary") else []
+    return main + [piece["line"] for piece in pattern.get("extra_pieces", [])]
 
 
 def live_data_json(data: dict) -> str:
