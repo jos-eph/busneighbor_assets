@@ -148,6 +148,9 @@ https://github.com/jos-eph/busneighbor_assets/releases/download/current/septasha
         "name": "Eastbound",
         "primary": "<encoded polyline>",
         "variants": ["<encoded polyline>"],
+        "extra_pieces": [
+          {"line": "<encoded polyline>", "share": 0.298, "trips_per_day": 22.4}
+        ],
         "stops": ["1234", "..."]
       }
     ]
@@ -156,13 +159,19 @@ https://github.com/jos-eph/busneighbor_assets/releases/download/current/septasha
 ```
 
 `primary` is the shape most trips in that direction use; `variants` are the
-other shapes trips use, such as branches and short turns. Both are Google
-encoded polylines at precision 5, simplified with Douglas-Peucker at 5 m.
+other shapes trips use, such as branches and short turns, each whole. Draw
+`primary` and every `line` in `extra_pieces` to show everywhere the route goes:
+`extra_pieces` holds only the parts of the variants that `primary` doesn't
+cover, and is left out when there are none. `share` is how much of the
+direction's scheduled service uses that part, whichever shape it's on, and
+`trips_per_day` is the average on days it has any. Lines are Google encoded
+polylines at precision 5, simplified with Douglas-Peucker at 5 m.
 `dir` is the GTFS `direction_id`, `name` comes from `directions.txt` (empty
 when absent), and `stops` follows `route_stops.txt` order. Routes are in
 `route_sort_order`; a route with no trips is left out.
 
-The schema is a contract: any change bumps `v`, and readers reject a `v` they
+The schema is a contract. Readers ignore keys they don't know, so a new key
+doesn't bump `v`. Changing or removing one does, and readers reject a `v` they
 don't know. A build is published only when it differs from the live copy
 apart from `generated`. Dated releases keep a copy.
 

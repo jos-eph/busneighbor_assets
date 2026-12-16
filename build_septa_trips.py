@@ -41,6 +41,8 @@ from zoneinfo import ZoneInfo
 
 import build_septa_meta
 from build_septa_shapes import _rows, same_content
+from gtfs_calendar import WEEKDAY_COLUMNS, days_between, parse_day, service_days
+from readable_json import serialize
 
 SCHEMA_VERSION = 2
 OUTPUT_NAME = "septatrips.json"
@@ -56,11 +58,6 @@ MAX_IDLE_SHARE = 0.25
 # SEPTA's service dates are local ones.
 SERVICE_TIME_ZONE = ZoneInfo("America/New_York")
 
-WEEKDAY_COLUMNS = (
-    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
-)
-SERVICE_ADDED, SERVICE_REMOVED = "1", "2"
-
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 WEEK_NAMES = {WEEKDAYS[:5]: "weekdays", WEEKDAYS[5:]: "weekends", WEEKDAYS: "every_day"} | {
     (day,): f"{column}s" for day, column in zip(WEEKDAYS, WEEKDAY_COLUMNS)}
@@ -69,8 +66,6 @@ MAX_DAYS_LISTED = 2
 MAX_DATES_NAMED = 2
 
 DIRECTION_PREFIX = "direction_"
-# Characters a value can take before it's broken up over several lines.
-MAX_LINE = 120
 
 # Hand-kept corrections to trip_headsign, matched exactly.
 DEFAULT_HEADSIGN_OVERRIDES_PATH = os.path.join(
@@ -97,15 +92,6 @@ def _cell(row: dict, column: str) -> str:
     return (row.get(column) or "").strip()
 
 
-def _parse_day(text: str) -> date:
-    return datetime.strptime(text, "%Y%m%d").date()
-
-
-def _days_between(first: str, last: str) -> list[date]:
-    start, end = _parse_day(first), _parse_day(last)
-    return [start + timedelta(days=n) for n in range((end - start).days + 1)]
-
-
 # --- Reading the schedule ---------------------------------------------------
 
 
@@ -117,28 +103,6 @@ def last_stops(feed: zipfile.ZipFile) -> dict[str, str]:
         if trip_id not in last or sequence > last[trip_id][0]:
             last[trip_id] = (sequence, _cell(row, "stop_id"))
     return {trip_id: stop for trip_id, (_, stop) in last.items()}
-
-
-def service_days(feed: zipfile.ZipFile) -> dict[str, set[date]]:
-    """service_id -> the days it runs: calendar.txt, then its exceptions."""
-    missing = {"calendar.txt", "calendar_dates.txt"} - set(feed.namelist())
-    if missing:
-        raise ValueError(f"the bus feed has no {' or '.join(sorted(missing))}")
-    runs: dict[str, set[date]] = collections.defaultdict(set)
-    for row in _rows(feed, "calendar.txt"):
-        runs[row["service_id"]].update(
-            day for day in _days_between(row["start_date"], row["end_date"])
-            if row[WEEKDAY_COLUMNS[day.weekday()]] == "1"
-        )
-    for row in _rows(feed, "calendar_dates.txt"):
-        day, kind = _parse_day(row["date"]), row["exception_type"]
-        if kind == SERVICE_ADDED:
-            runs[row["service_id"]].add(day)
-        elif kind == SERVICE_REMOVED:
-            runs[row["service_id"]].discard(day)
-        else:
-            raise ValueError(f"calendar_dates.txt has exception_type {kind!r}")
-    return runs
 
 
 def _end_of(row: dict, stop: str | None, stop_names: dict[str, str]) -> End | None:
@@ -399,29 +363,6 @@ def check_packed(schedule: dict, trips: dict[str, Trip]) -> None:
         raise ValueError(f"{schedule['version']} does not read back as the same trips")
 
 
-def _laid_out(value: object, indent: str = "") -> str:
-    text = json.dumps(value, ensure_ascii=False)
-    nested = isinstance(value, dict) or (
-        isinstance(value, list) and any(isinstance(item, dict) for item in value))
-    if not nested or len(text) <= MAX_LINE:
-        return text
-    deeper = indent + " "
-    if isinstance(value, dict):
-        opening, closing = "{}"
-        lines = [f"{json.dumps(key, ensure_ascii=False)}: {_laid_out(item, deeper)}"
-                 for key, item in value.items()]
-    else:
-        opening, closing = "[]"
-        lines = [_laid_out(item, deeper) for item in value]
-    body = f",\n{deeper}".join(lines)
-    return f"{opening}\n{deeper}{body}\n{indent}{closing}"
-
-
-def serialize(document: dict) -> bytes:
-    """Short values on one line and long ones broken up, since people read this file too."""
-    return (_laid_out(document) + "\n").encode("utf-8")
-
-
 # --- Corrections, and the earlier schedules ---------------------------------
 
 
@@ -483,9 +424,9 @@ def build_schedule(bundle_path: str) -> dict:
     """The bundle's own schedule, as published."""
     feed = build_septa_meta.open_bus_feed(bundle_path)
     meta = build_septa_meta.feed_meta(feed)
-    trips = read_trips(feed, _days_between(meta["start_date"], meta["end_date"]))
-    info = {"version": meta["version"], "first_day": str(_parse_day(meta["start_date"])),
-            "last_day": str(_parse_day(meta["end_date"]))}
+    trips = read_trips(feed, days_between(meta["start_date"], meta["end_date"]))
+    info = {"version": meta["version"], "first_day": str(parse_day(meta["start_date"])),
+            "last_day": str(parse_day(meta["end_date"]))}
     schedule = pack(info, trips)
     check_packed(schedule, trips)
     if len(schedule["routes"]) < build_septa_meta.MIN_ROUTES:
@@ -552,7 +493,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--today",
         metavar="YYYYMMDD",
-        type=lambda text: str(_parse_day(text)),
+        type=lambda text: str(parse_day(text)),
         help="the service date to build for (default: today in Philadelphia)",
     )
     parser.add_argument(

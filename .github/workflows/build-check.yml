@@ -10,6 +10,9 @@ on:
     paths:
       - 'build_septa_*.py'
       - 'build_route_stops.py'
+      - 'extra_pieces.py'
+      - 'gtfs_calendar.py'
+      - 'readable_json.py'
       - 'check_septa_meta.py'
       - 'plan_septa_release.py'
       - 'report_route_changes.py'

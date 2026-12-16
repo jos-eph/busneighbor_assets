@@ -63,6 +63,11 @@ def make_feed(trips_extra="", directions=True, shapes=None):
         zf.writestr("trips.txt", trips)
         zf.writestr("shapes.txt", shape_rows)
         zf.writestr("route_stops.txt", route_stops)
+        # Monday, December 21 to Sunday, December 27: five days of service.
+        zf.writestr("calendar.txt", (
+            "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,"
+            "start_date,end_date\n1,1,1,1,1,1,0,0,20261221,20261227\n"))
+        zf.writestr("calendar_dates.txt", "service_id,date,exception_type\n")
         if directions:
             zf.writestr(
                 "directions.txt",
@@ -159,6 +164,24 @@ class TestBuild(BuildTestCase):
         self.assertEqual(decode_polyline(south["primary"]), SHAPES["C"])
         self.assertEqual(south["variants"], [])
 
+    def test_a_branch_is_also_an_extra_piece(self):
+        north, south = self.build(make_feed())["routes"]["64"]
+        piece, = north["extra_pieces"]
+        self.assertEqual(decode_polyline(piece["line"]), SHAPES["B"])
+        self.assertEqual((piece["share"], piece["trips_per_day"]), (0.333, 1.0))
+        self.assertNotIn("extra_pieces", south)
+
+    def test_readers_of_version_1_find_every_key_they_need(self):
+        # Apps from 1.1.0 on refuse the whole file if any of this changes.
+        document = self.build(make_feed())
+        self.assertEqual(document["v"], 1)
+        for entry in (e for entries in document["routes"].values() for e in entries):
+            entry.pop("extra_pieces", None)
+            self.assertEqual(
+                {key: type(value) for key, value in entry.items()},
+                {"dir": int, "name": str, "primary": str, "variants": list, "stops": list})
+            self.assertTrue(all(type(line) is str for line in entry["variants"]))
+
     def test_tied_shapes_order_by_shape_id(self):
         extra = "64,1,t5,1,B\n"  # direction 1: C and B one trip each
         south = self.build(make_feed(extra))["routes"]["64"][1]
@@ -225,10 +248,6 @@ class TestBuild(BuildTestCase):
 
 
 class TestOutput(BuildTestCase):
-    def test_serialize_is_compact_json(self):
-        payload = build_septa_shapes.serialize({"v": 1, "routes": {}})
-        self.assertEqual(payload, b'{"v":1,"routes":{}}\n')
-
     def test_same_content_ignores_generated(self):
         a = self.build(make_feed())
         b = dict(a, generated="2027-01-01T00:00:00Z")
